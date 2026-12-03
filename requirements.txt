@@ -1,0 +1,6 @@
+# Versions with which every result of the repository was reproduced (Python 3.13, Linux x86-64).
+numpy==2.5.3
+matplotlib==3.11.2
+# Only needed for the random-forest fit of the UCI experiment (reproduce.py uci --pool fit, reproduce.py all):
+scikit-learn==1.9.1
+# Only needed for code/prep_uci.py, which converts the raw UCI files to data/*.csv: pandas, xlrd, openpyxl
