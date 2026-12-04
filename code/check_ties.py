@@ -17,6 +17,10 @@ crosses only above the largest score, where the threshold is that score and not 
 the experiment's inversion with the exact scan on random pools with tied scores; (5) agreement of the
 experiment's plug-in coefficient with its definition, Cov(v, v 1{S >= q_hat}) / Var(v) with q_hat the weighted
 empirical quantile, when several pool points are tied at q_hat.
+The last two checks go through the routine that the experiment itself runs on every stream (stream_runner):
+(6) a stream whose draws all sit at the lowest of ten pool scores, where the threshold is that score (a scan
+that starts higher in the range, as in an earlier version, returns a larger one); (7) agreement with the exact
+scan on random pools whose streams are drawn from the lower part of the range.
 Usage: python code/check_ties.py
 """
 import os
@@ -168,3 +172,59 @@ if __name__ == "__main__":
     print(f"tied quantile: the experiment's coefficient differs from its definition by at most {worst:.1e} on {n} pools;",
           f"a row slice that splits the tie differs on {n_slice} of {n}")
     assert worst < 1e-9
+
+    # (6) the experiment's per-stream routine scans the whole range of the scores.  Ten pool scores 1, ..., 10 with
+    #     weights 1 (eight times), 0.9 and 1.1; all 1,000 draws are at score 1.  The wealth crosses immediately to
+    #     the right of 1, so the threshold is 1.  (Such a stream has probability 10^-1000 under the pool law: the
+    #     example tests the inversion, not the coverage.)
+    def rule_components(Bmax, vmin):
+        """Algorithm 1 on a stream that is processed in one batch: the plug-in coefficient is alpha throughout."""
+        lam, w = sim_uci.robbins_grid(1 / (2 * (1 - a_)), 1e-5)
+        cs = [(a_, min(l, 1 / (2 * float(sim_uci.r_cap(a_, a_, Bmax)))), x / 2) for l, x in zip(lam, w)]
+        dw = (np.arange(30) + 1.0) ** -1.4
+        dw /= dw.sum()
+        cs += [(c, 0.95 * 1.3 ** (-j) / float(sim_uci.r_V(c, a_, Bmax, vmin)), x / (2 * len(sim_uci.CS_DENSE)))
+               for c in sim_uci.CS_DENSE for j, x in enumerate(dw)]
+        return cs, list(zip(lam, w))
+
+    pool_S, pool_v = np.arange(1.0, 11.0), np.array([1.0] * 8 + [0.9, 1.1])
+    FQc = np.cumsum(pool_v / len(pool_S))
+    Bmax, vmin = float(pool_v.max()), float(pool_v.min())
+    one_stream = sim_uci.stream_runner(pool_S, pool_v, Bmax, FQc, a_, vmin)
+    idx = np.zeros(1000, dtype=int)
+    _, tau6 = one_stream(idx, np.ones(1000, bool), checkpoints=np.array([1000]))
+    comps, _ = rule_components(Bmax, vmin)
+    Sx, vx = pool_S[idx], pool_v[idx]
+    e6 = threshold_exact(Sx, vx, comps, a_, d_)
+    g = int(np.searchsorted(FQc, 1 - a_ - 0.2))
+    earlier = pool_S[int(np.searchsorted(pool_S, pool_S[g], side="left")) - 1]      # first candidate of the earlier scan
+    print("1,000 draws at the lowest of ten pool scores: log-wealth of Algorithm 1 at that score %.2f, immediately to"
+          " its right %.2f, boundary %.2f" % (log_wealth(1.0, Sx, vx, comps, a_), log_wealth(1.0, Sx, vx, comps, a_, right=True),
+                                             np.log(1 / d_)))
+    print("   threshold of the experiment's routine:", tau6["rule"][0], "| exact:", e6,
+          "| a scan that starts where F_Q = 1 - alpha - 0.2 returns", earlier)
+    assert tau6["rule"][0] == 1.0 and e6 == 1.0 and earlier == 6.0
+
+    # (7) the per-stream routine against the exact scan when the stream comes from the lower part of the range
+    n_diff, n_low, n = 0, 0, 60
+    for _ in range(n):
+        npool = int(rng.integers(20, 200))
+        pool_v = np.exp(rng.normal(0, 0.5, npool)); pool_v /= pool_v.mean()
+        pool_S = np.sort(np.round(rng.random(npool), 2))
+        FQc = np.cumsum(pool_v / npool)
+        Bmax, vmin = float(pool_v.max()), float(pool_v.min())
+        one_stream = sim_uci.stream_runner(pool_S, pool_v, Bmax, FQc, a_, vmin)
+        m = int(rng.integers(200, 3000))
+        idx = rng.integers(0, int(rng.integers(1, npool)) + 1, size=m)             # draws among the lowest pool scores
+        keep = rng.random(m) < 0.7
+        _, tau7 = one_stream(idx, keep, checkpoints=np.array([m]))
+        comps, robbins = rule_components(Bmax, vmin)
+        x_rule = threshold_exact(pool_S[idx], pool_v[idx], comps, a_, d_)
+        x_rej = threshold_exact(pool_S[idx[keep]], np.ones(int(keep.sum())), [(0.0, l, w) for l, w in robbins], a_, d_)
+        n_diff += (tau7["rule"][0] != x_rule) + (tau7["rejection"][0] != x_rej)
+        g = int(np.searchsorted(pool_S, pool_S[int(np.searchsorted(FQc, 1 - a_ - 0.2))], side="left"))
+        cut = pool_S[max(g - 1, 0)]
+        n_low += (x_rule < cut) + (x_rej < cut)
+    print(f"streams from the lower part of the range: the experiment's routine and the exact scan differ on {n_diff} of"
+          f" {2 * n} thresholds ({n_low} of them lie below the first candidate of the earlier scan)")
+    assert n_diff == 0 and n_low > 0

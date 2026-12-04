@@ -101,7 +101,7 @@ def main(res, out):
     rep.append(f"rare: largest bootstrap SE of a median (pp) at 1e3, 1e4, 1e5: {[round(v, 3) for v in extra['max_se']]}; "
                f"largest failure rate {extra['max_fail_raw']:.3f} (exact threshold), {extra['max_fail']:.3f} (threshold rounded up to the grid); "
                f"P(excess >= pi_A) at 1e3, low design: Algorithm 1 "
-               f"{S['low']['rule']['p_ge_pi_1e3']:.3f}, min over rules {extra['p_ge_pi_1e3_low_min']:.3f}, bound of Theorem 5 {extra['unseen_bound']:.3f}")
+               f"{S['low']['rule']['p_ge_pi_1e3']:.3f}, min over rules {extra['p_ge_pi_1e3_low_min']:.3f}, bound of the theorem on unseen regions {extra['unseen_bound']:.3f}")
     for kind in ("high", "low"):
         rep.append(f"   rare, {kind}: paths of 1000 with a failure, exact threshold / rounded to the grid: "
                    + ", ".join(f"{k} {round(1000 * S[kind][k]['fail_raw'])}/{round(1000 * S[kind][k]['fail'])}" for k in RULES))
@@ -133,7 +133,7 @@ def main(res, out):
                    + "; rejection/rule " + " ".join(f"{v:.2f}" for v in g("rejection") / g("rule"))
                    + "; V* " + " ".join(f"{VB[f'{fam}_{b}']['design']['Vstar']:.4f}" for b in BS))
         if fam == "lf":
-            rep.append("   rule / R_m of Theorem 6: " + " ".join(f"{v:.2f}" for v in g("rule") / np.array([VB[f"lf_{b}"]["Rm"] for b in BS]))
+            rep.append("   rule / R_m of the minimax theorem: " + " ".join(f"{v:.2f}" for v in g("rule") / np.array([VB[f"lf_{b}"]["Rm"] for b in BS]))
                        + "; Hultberg full-set fraction " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['full5']:.3f}" for b in BS))
         if fam == "low":
             VB["max_fail_raw"] = max(VB[f"{f}_{b}"]["rules"][k]["fail_raw"] for f in ("lf", "high", "low") for b in BS

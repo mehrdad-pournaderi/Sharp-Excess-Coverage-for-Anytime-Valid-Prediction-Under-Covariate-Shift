@@ -5,8 +5,8 @@ training split; the remaining pool is the source population P (its empirical law
 exponential tilt, v(x) = exp(x'beta) / mean_pool exp(x'beta).  Score S = |y - yhat|, so the prediction set
 {y : |y - yhat| <= tau} has length 2 tau in the units of y.  Calibration streams are i.i.d. draws from the pool,
 thresholds are recomputed at 31 geometric checkpoints from 100 to 10^5, coverage under Q is exact on the pool.
-Thresholds are computed exactly (scan_candidates, first_crossing): the candidates are the distinct pool
-scores, the wealth is taken at the right limit of each candidate, and the largest pool score is a candidate.
+Thresholds are computed exactly (scan_candidates, first_crossing): the candidates are -infinity and all the
+distinct pool scores, and the wealth is taken at the right limit of each candidate.
 Rules: 'rule' (Algorithm 1: half plug-in Robbins component, half dense full-cap mixture), 'oracle' (Robbins
 component with c* computed on the pool), 'rejection' (thinning with probability v/B, then unweighted betting
 with Robbins bets) and 'hultberg' (Hultberg et al. 2026, Thm 4.8, m0 = 1000).
@@ -101,17 +101,19 @@ def r_V(c, alpha, B, vmin):
     return c - alpha + (1 - c) * np.where(c <= 1, B, vmin)
 
 
-def scan_candidates(S, FQc, g_low=0):
+def scan_candidates(S, FQc):
     """Candidate thresholds for the exact inversion of the wealth on a sorted pool S.
 
-    The wealth W(t) uses 1{S >= t}: it is a left-continuous step function of t that is constant between
-    consecutive distinct pool scores and beyond the largest one.  Hence inf{t : W(t) >= 1/delta} is the
-    smallest candidate c among the distinct scores (and the score just below the scanned range, or -inf)
-    whose RIGHT limit W(c+), computed with 1{S > c}, reaches 1/delta.  The last candidate is the largest pool
-    score: a crossing there certifies the finite threshold max(S).
+    The wealth W(t) uses 1{S >= t}: it is a left-continuous step function of t that is constant below the
+    smallest pool score, between consecutive distinct pool scores and beyond the largest one.  Hence
+    inf{t : W(t) >= 1/delta} is the smallest candidate c among -inf and the distinct pool scores whose RIGHT
+    limit W(c+), computed with 1{S > c}, reaches 1/delta.  The candidates cover the whole range of the scores:
+    a scan that starts at a higher score returns that score whenever the wealth has crossed below it, which is
+    still valid but is not the infimum.  The last candidate is the largest pool score: a crossing there
+    certifies the finite threshold max(S).
     Returns the candidates, the number of pool points with S <= candidate, and F_Q at each candidate.
     """
-    cand = np.concatenate([[S[g_low - 1] if g_low > 0 else -np.inf], np.unique(S[g_low:])])
+    cand = np.concatenate([[-np.inf], np.unique(S)])
     split = np.searchsorted(S, cand, side="right")
     FQ_at = np.concatenate([[0.0], FQc])[split]
     return cand, split, FQ_at
@@ -147,21 +149,32 @@ def plugin_coefficient(C, v, S, clip=CLIP):
     return float(np.clip((y2 - mv * y1) / var, -clip, clip)) if var > 1e-12 else alpha
 
 
-def run(name, R, tilt="original", pool="fit"):
-    """Returns (summaries, per-stream arrays, pool)."""
-    S, v, B, q, FQc, info, pool_arrays = setting(name, tilt, pool)
+def interval_length(tau):
+    """Length of the interval {y : |y - yhat| <= tau}: 2 tau, +inf for the full set (tau = +inf) and 0 for the
+    empty set (tau = -inf)."""
+    return 2 * np.maximum(np.asarray(tau, float), 0.0)
+
+
+RULES = ["rule", "oracle", "rejection", "hultberg"]
+
+
+def stream_runner(S, v, B, FQc, cstar, vmin):
+    """Sets up the four rules on the sorted pool (S, v) and returns the function that runs them on one stream.
+
+    one_stream(idx, keep, checkpoints) takes the pool indices of the draws, the acceptance flags of rejection
+    sampling and the checkpoints; it returns two dicts (excess coverage, threshold) with one array over the
+    checkpoints per rule.  The experiment (run) and the checks in check_ties.py both go through this function.
+    """
     n = len(S)
-    g_low = int(np.searchsorted(FQc, max(1 - alpha - 0.2, 0.0)))
-    g_low = int(np.searchsorted(S, S[g_low], side="left"))
-    cand, split, FQ_at = scan_candidates(S, FQc, g_low)       # the scan starts where F_Q = 1 - alpha - 0.2
+    cand, split, FQ_at = scan_candidates(S, FQc)                                   # -inf and every distinct pool score
     gall = np.unique(S)                                                            # all distinct pool scores
     gend = np.searchsorted(S, gall, side="right") - 1                              # last pool index of each tie group
     # components
     lp, wp = robbins_grid(1 / (2 * (1 - alpha)), 1e-5)
-    lo_ = np.minimum(lp, 1 / (2 * r_cap(info["cstar"], alpha, B)))
+    lo_ = np.minimum(lp, 1 / (2 * r_cap(cstar, alpha, B)))
     dc_c = np.repeat(CS_DENSE, 30)
     jj = np.tile(np.arange(30), len(CS_DENSE))
-    dc_l = 0.95 * 1.3 ** (-jj) / r_V(dc_c, alpha, B, info["vmin"])
+    dc_l = 0.95 * 1.3 ** (-jj) / r_V(dc_c, alpha, B, vmin)
     dc_w = ((jj + 1.0) ** -1.4) / np.sum((np.arange(30) + 1.0) ** -1.4) / len(CS_DENSE)
     lr = lp.copy()
 
@@ -169,7 +182,7 @@ def run(name, R, tilt="original", pool="fit"):
         base = alpha + cs[:, None] * (vv[None, :] - 1)
         return np.log1p(lams[:, None] * base), np.log1p(lams[:, None] * (base - vv[None, :]))   # (<t), (>=t)
     Bd, Ad = logf(dc_c, dc_l, v)
-    Bo, Ao = logf(np.full(len(lo_), info["cstar"]), lo_, v)
+    Bo, Ao = logf(np.full(len(lo_), cstar), lo_, v)
     Br_, Ar_ = np.log1p(lr * alpha), np.log1p(lr * (alpha - 1))
 
     def inc(Bm, Am, cnt):
@@ -184,21 +197,17 @@ def run(name, R, tilt="original", pool="fit"):
 
     def first(lw):
         return first_crossing(lw, thr, cand, FQ_at)
-    names = ["rule", "oracle", "rejection", "hultberg"]
-    DEL = {k: np.full((R, len(CHK)), np.nan) for k in names}
-    TAU = {k: np.full((R, len(CHK)), np.nan) for k in names}
-    rng = np.random.default_rng(100 + list(SPEC).index(name) + (0 if tilt == "original" else 10))
-    t0 = time.time()
-    for rep in range(R):
-        idx = rng.integers(0, n, size=M)
-        keep = rng.random(M) < v[idx] / B
+
+    def one_stream(idx, keep, checkpoints=CHK):
+        DEL = {k: np.full(len(checkpoints), np.nan) for k in RULES}
+        TAU = {k: np.full(len(checkpoints), np.nan) for k in RULES}
         LWp = np.zeros((len(lp), len(cand)))
         LWd = np.zeros((len(dc_l), len(cand)))
         LWo = np.zeros((len(lo_), len(cand)))
         LWr = np.zeros((len(lr), len(cand)))
         C = np.zeros(n)
         a = 0
-        for k, b in enumerate(CHK):
+        for k, b in enumerate(checkpoints):
             # plug-in coefficient from the earlier batches
             ci = alpha if a == 0 else plugin_coefficient(C, v, S)
             cnt = np.bincount(idx[a:b], minlength=n).astype(float)
@@ -212,28 +221,47 @@ def run(name, R, tilt="original", pool="fit"):
             C += cnt
             a = b
             lpl, ldl = lse(np.log(wp), LWp), lse(np.log(dc_w), LWd)
-            DEL["rule"][rep, k], TAU["rule"][rep, k] = first(np.logaddexp(lpl, ldl) + np.log(0.5))
-            DEL["oracle"][rep, k], TAU["oracle"][rep, k] = first(lse(np.log(wp), LWo))
-            DEL["rejection"][rep, k], TAU["rejection"][rep, k] = first(lse(np.log(wp), LWr))
+            DEL["rule"][k], TAU["rule"][k] = first(np.logaddexp(lpl, ldl) + np.log(0.5))
+            DEL["oracle"][k], TAU["oracle"][k] = first(lse(np.log(wp), LWo))
+            DEL["rejection"][k], TAU["rejection"][k] = first(lse(np.log(wp), LWr))
             # Hultberg et al.: smallest pool score t with sum v 1{S <= t} >= (1-alpha) m + b(max(W, m0))
             cwv = np.cumsum(C * v)[gend]                    # tied pool scores are counted together
             Wm = float(C @ v ** 2)
             lvl = (1 - alpha) * b + hzr_b(max(Wm, 1000.0), 1000.0, delta)
             i = int(np.searchsorted(cwv, lvl - 1e-9))
             if i < len(gall):
-                DEL["hultberg"][rep, k], TAU["hultberg"][rep, k] = FQc[gend[i]] - (1 - alpha), gall[i]
+                DEL["hultberg"][k], TAU["hultberg"][k] = FQc[gend[i]] - (1 - alpha), gall[i]
             else:
-                DEL["hultberg"][rep, k], TAU["hultberg"][rep, k] = alpha, np.inf
+                DEL["hultberg"][k], TAU["hultberg"][k] = alpha, np.inf
+        return DEL, TAU
+    return one_stream
+
+
+def run(name, R, tilt="original", pool="fit"):
+    """Returns (summaries, per-stream arrays, pool)."""
+    S, v, B, q, FQc, info, pool_arrays = setting(name, tilt, pool)
+    n = len(S)
+    one_stream = stream_runner(S, v, B, FQc, info["cstar"], info["vmin"])
+    DEL = {k: np.full((R, len(CHK)), np.nan) for k in RULES}
+    TAU = {k: np.full((R, len(CHK)), np.nan) for k in RULES}
+    rng = np.random.default_rng(100 + list(SPEC).index(name) + (0 if tilt == "original" else 10))
+    t0 = time.time()
+    for rep in range(R):
+        idx = rng.integers(0, n, size=M)
+        keep = rng.random(M) < v[idx] / B
+        d_rep, t_rep = one_stream(idx, keep)
+        for kname in RULES:
+            DEL[kname][rep], TAU[kname][rep] = d_rep[kname], t_rep[kname]
         if rep % 10 == 0:
             print(f"{name} {tilt} rep {rep} {time.time()-t0:.0f}s", flush=True)
     res = dict(info=info, checkpoints=CHK.tolist(), alpha=alpha, delta=delta, streams=R)
-    for kname in names:
+    for kname in RULES:
         X = DEL[kname]
         Tt = TAU[kname]
         res[kname] = dict(median=np.median(X, 0).tolist(), q90=np.quantile(X, 0.9, axis=0).tolist(),
-                          full=(np.isinf(Tt)).mean(0).tolist(), fail=float((X < -1e-12).any(axis=1).mean()),
-                          median_len=np.median(np.where(np.isinf(Tt), np.inf, 2 * Tt), 0).tolist())
-    paths = {**{"excess_" + k: DEL[k] for k in names}, **{"tau_" + k: TAU[k] for k in names}}
+                          full=(Tt == np.inf).mean(0).tolist(), fail=float((X < -1e-12).any(axis=1).mean()),
+                          median_len=np.median(interval_length(Tt), 0).tolist())
+    paths = {**{"excess_" + k: DEL[k] for k in RULES}, **{"tau_" + k: TAU[k] for k in RULES}}
     return res, paths, pool_arrays
 
 

@@ -4,7 +4,7 @@ A covariate region A has source mass pA and target mass piA, so v = vA = piA/pA 
 v = v0 = (1-piA)/(1-pA) off A, and B = vA.  Off A the score is Unif(0,1).  On A it is
   kind 'high': above every off-A score (1 + Unif(0,1)), or
   kind 'low' : Unif(0,1)/2.
-The least favourable family of Theorem 6 is kind 'high' with piA = 1 and pA = 1/B (v = B on A, 0 off A).
+The least favourable family of the minimax theorem is kind 'high' with piA = 1 and pA = 1/B (v = B on A, 0 off A).
 Each observation is stored as U = Q(S >= s), so 1{S >= t} = 1{U <= Q(S >= t)}; thresholds are
 certified on a grid of target tails ALPHA - ETA, and the excess coverage of a threshold is its ETA.
 The deployed threshold is therefore the exact threshold inf{t : W_m(t) >= 1/delta} rounded up to the grid.

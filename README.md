@@ -40,12 +40,16 @@ single steps and their options.
 
 The numbers of these figures and tables depend on the version of the paper. In the version with a
 separate supplement they are Figure 1 and Table 1 (rare subgroup), Figure S1 (largest weight), Figure 2
-(level), Table 2 (projection), Table 3 (UCI) and Table S1 (tuning constants), and the bound for the cap
-is Proposition S1. In the earlier single-file draft they were Figure 1 and Table 2, Figure 2, Figure 3,
-Table 3, Table 4 and Table 5, and the bound for the cap was Proposition 3.
+(level), Table 2 (projection), Table S2 (UCI; the paper summarizes it in its section on real data) and
+Table S1 (tuning constants), and the bound for the cap is Proposition S4. In the single-file version of
+the same text, which numbers everything through the whole document, they are Figure 1 and Table 1,
+Figure 3, Figure 2, Table 2, Table 4 and Table 3, and the bound for the cap is Proposition 7. (In the
+draft of 3 December 2026 they were Figure 1 and Table 2, Figure 2, Figure 3, Table 3, Table 4 and
+Table 5, and Proposition 3.)
 
 In the file names, `high` is the design in which the subgroup scores in the tail, `low` the design in
-which it scores low, and `lf` the least favourable family of Theorem 6. The table files hold the rows of
+which it scores low, and `lf` the least favourable family of the minimax theorem (the theorem on the
+largest weight). The table files hold the rows of
 the tables in LaTeX, one row per line.
 
 New results are written to `outputs/results/`, figures to `outputs/figures/`, table rows to
@@ -64,7 +68,7 @@ tracked, and the stored results in `code/results/` are never overwritten.
       make_outputs.py       the figures and the rows of the tables
       summaries.py          the numbers quoted in the text
       verify.py             comparison of new results with the stored ones
-      check_ties.py         exact threshold when scores are tied
+      check_ties.py         exact threshold when scores are tied; the per-stream routine of the UCI experiment
       check_cap_bound.py    Monte Carlo check of the bound for the cap on the bets
       prep_uci.py           conversion of the raw UCI files to data/*.csv
       results/              the results behind the paper (see below)
@@ -122,9 +126,13 @@ The checks below were run on 3 December 2026 on two machines, each time from a c
    full run on B exactly (largest difference 0), and the stored failure flags `_raw_*` come from this run.
    The delta experiment was last run in full on B with the first version of the code (its part of the
    code has not changed since) and equalled the stored results exactly.
-2. On A, the full UCI run with the current code and the stored pools (`reproduce.py uci --pool stored`,
-   696 s). The stored UCI results are the output of this run. The forest was last fitted in full on A with
-   the first version of the code; that run produced the stored pools.
+2. On A, the full UCI run with the stored pools (`reproduce.py uci --pool stored`, 696 s), with the code
+   of the second commit. The stored UCI results are the output of this run. The scan for the threshold
+   was widened to the whole range of the scores afterwards (see the changes since the second commit).
+   With that code, the first 25 streams of every dataset were rerun on A (228 s) and equal the stored
+   ones exactly, and a count on the stored results shows that none of their thresholds can change. The
+   forest was last fitted in full on A with the first version of the code; that run produced the stored
+   pools.
 3. On A, `reproduce.py quick` (104 s): 25 of 25 comparisons passed. The synthetic paths, which were
    produced on B, were reproduced on A up to 7e-18 (the size of one unit in the last place of a value
    on the grid of excess coverages), including the failure flags. The numerically maximised projection
@@ -136,7 +144,8 @@ The checks below were run on 3 December 2026 on two machines, each time from a c
    simulations of the paper were first run, apart from the bootstrap standard errors (see above).
 6. On A, `reproduce.py checks --cap-bound` (20 s, first version of the code; these two scripts' inputs
    have not changed): the check of the bound for the cap gives the ratios quoted in the paper
-   (1.4 to 1.5, and 3.9). The tie checks were rerun with the current code and pass.
+   (1.4 to 1.5, and 3.9). The tie checks, including the two checks of the per-stream routine, were rerun
+   with the current code and pass.
 
 Not checked: `reproduce.py all` as one command (its steps were run one by one, as listed above), the
 full synthetic run on machine A (only the first 20 paths of each configuration), a new forest fit with
@@ -163,6 +172,31 @@ hand; the files in `data/` are the ones that every run used).
   and 6). All other arrays are unchanged.
 * **Numbers in the text (`code/summaries.py`).** Failure rates of both kinds, and the largest growth rate
   among the bets that Algorithm 1 uses, as a fraction of the projection (quoted with the figure of the level experiment).
+
+## Changes since the second commit
+
+* **UCI experiment (`code/sim_uci.py`).** The scan for the threshold now covers the whole range of the
+  pool scores: the candidates are -infinity and every distinct score. Before, the scan started at the
+  score where F_Q = 1 - alpha - 0.2 and kept only the score just below it. When the wealth had already
+  crossed further down, it returned that score, which is a valid threshold but not the infimum that
+  Algorithm 1 defines. Example (check 6 of `code/check_ties.py`): ten pool scores 1, ..., 10, all 1,000
+  draws at score 1; the log-wealth of Algorithm 1 is -3.29 at score 1 and 96.60 immediately to its right
+  (boundary 3.00), so the threshold is 1, and the earlier scan returned 6. No stored result changes:
+  the right-limit wealth is nondecreasing in the candidate, so a threshold can change only if it sits
+  at the first candidate of the earlier scan, and none of the 12,400 stored thresholds of Algorithm 1,
+  of the rule with the oracle coefficient or of rejection sampling does (the smallest stored threshold
+  on Wine is 1.28, and the scan started at 0.68). A threshold of -infinity (the empty set) now counts
+  as length zero and no longer as a full set; no stored threshold is -infinity.
+* **Structure.** The computation for one stream is now a function (`stream_runner` in `code/sim_uci.py`)
+  that the experiment and the checks share. The random numbers are drawn in the same order as before.
+* **Tie checks (`code/check_ties.py`).** Two checks go through the per-stream routine: the example above,
+  and 60 random pools whose streams are drawn from the lower part of the range, where the thresholds of
+  Algorithm 1 and of rejection sampling equal the exact scan on all 120 (39 of them lie below the first
+  candidate of the earlier scan).
+* **README and comments.** The bound for the cap on the bets is Proposition S4 in the version of the
+  paper with a supplement, and the table for the UCI datasets is Table S2 of that supplement. The labels
+  that `code/summaries.py` prints and the header of `code/sim_ext.py` name the theorems by their content,
+  because the numbers of the theorems changed when a theorem was added to the paper. No number changes.
 
 ## Notes
 
