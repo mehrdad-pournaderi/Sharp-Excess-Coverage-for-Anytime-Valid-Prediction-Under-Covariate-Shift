@@ -219,6 +219,21 @@ hand; the files in `data/` are the ones that every run used).
 * **Not rerun for this change:** the other synthetic experiments and the UCI experiment, whose code path
   for a configuration without `record_inf` is unchanged.
 
+## Changes since the fourth commit
+
+* **Full sets in the vary-B experiment (`code/sim_ext.py`, `code/summaries.py`).** The figure for
+  Experiment 3 shows, like Figure 1, the threshold rounded up to the grid, so a median of 5 points means
+  that the threshold lies above the last interior grid point. For Baseline II, whether the threshold is
+  +infinity depends on a path only through its number of subgroup points, so the new function
+  `sim_ext.hultberg_inf` recovers this event from the stored counts `_nA`; on the two rare-subgroup designs
+  it agrees with the stored `_inf_hultberg` on all 62,000 entries. `summaries.py` now records it as
+  `inf5` in `varyB.json` and prints it. In the least favourable family at m = 100,000, the paths at the
+  grid ceiling and with an infinite threshold are 0/0, 97/92, 414/404, 490/489 and 498/498 of 500 for
+  B = 5, 10, 21, 50 and 100. No other rule reaches the grid ceiling at m = 100,000 in any family.
+* **Comments.** The method notes of the two figures in `code/make_outputs.py` describe the grid ceiling
+  as the captions do.
+* **No result changes:** no simulation was rerun, and every stored array and figure is unchanged.
+
 ## Notes
 
 * The UCI datasets are redistributed under their CC BY 4.0 licence; see `data/README.md` for the sources.

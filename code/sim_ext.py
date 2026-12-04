@@ -15,7 +15,8 @@ The last grid point has ETA = ALPHA: no score lies in its tail, so the wealth th
 all observed scores.  A recorded excess coverage of ALPHA therefore means that the exact threshold lies above
 the last interior grid point (ETA = 0.04939); it is +infinity (the full set) only if the wealth at the last
 grid point is still below 1/delta.  Configurations with record_inf = True store this event for every rule
-and checkpoint in the arrays _inf_<rule>.
+and checkpoint in the arrays _inf_<rule>.  For Baseline II (hultberg) the event depends on a path only through
+the number of subgroup points, so hultberg_inf recovers it from the stored counts _nA in every configuration.
 
 Experiments (functions exp_*):  rare (rerun of the rare-subgroup design), varyB, sens (tuning constants),
 delta (sample size needed at a fixed excess as delta decreases) and kl_table (the projection K(P,t)).
@@ -256,6 +257,19 @@ def one_path(args):
         a = b
     out["_nA"] = nA_seen; out["_c"] = cpath
     return out
+
+
+def hultberg_inf(nA, checkpoints, cfg, design):
+    """Baseline II: True where its threshold is +infinity, from the stored counts of subgroup points (_nA).
+
+    With an empty tail every observation lies below the threshold, so the criterion of one_path at the last
+    grid point depends on the path only through the number of subgroup points.  Equals _inf_hultberg where
+    that array is stored (record_inf = True), and recovers it for the other configurations."""
+    m = np.asarray(checkpoints, float)[None, :]
+    nA = np.asarray(nA, float); n0 = m - nA
+    below = design["vA"] * nA + design["v0"] * n0
+    Wn = design["vA"] ** 2 * nA + design["v0"] ** 2 * n0
+    return below < (1 - ALPHA) * m + hzr_b(np.maximum(Wn, cfg["m0"]), cfg["m0"], cfg["delta"])
 
 
 def run(cfg, R, pool=None):

@@ -123,6 +123,7 @@ def main(res, out):
                 rules[k] = dict(med5=float(100 * np.median(X[:, -1])), q90=float(100 * np.quantile(X[:, -1], 0.9)),
                                 med4=float(100 * np.median(X[:, i4])), full5=float((X[:, -1] >= ALPHA - 1e-12).mean()),
                                 fail=float((X < 0).any(axis=1).mean()), fail_raw=float(Z["_raw_" + k].any(axis=1).mean()))
+            rules["hultberg"]["inf5"] = float(sim_ext.hultberg_inf(Z["_nA"], ck, meta["cfg"], d)[:, -1].mean())
             VB[f"{fam}_{Bv}"] = dict(design=d, grey=float(grey(d["Vstar"], 1e5)),
                                      Rm=float(100 * min(ALPHA, np.sqrt(ALPHA * Bv * np.log(1 / DELTA) / 1e5))),
                                      rules=rules, nA_med=float(np.median(Z["_nA"][:, -1])))
@@ -136,7 +137,8 @@ def main(res, out):
                    + "; V* " + " ".join(f"{VB[f'{fam}_{b}']['design']['Vstar']:.4f}" for b in BS))
         if fam == "lf":
             rep.append("   rule / R_m of the minimax theorem: " + " ".join(f"{v:.2f}" for v in g("rule") / np.array([VB[f"lf_{b}"]["Rm"] for b in BS]))
-                       + "; Hultberg fraction at the grid ceiling " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['full5']:.3f}" for b in BS))
+                       + "; Hultberg fraction at the grid ceiling " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['full5']:.3f}" for b in BS)
+                       + ", with threshold +inf (full set) " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['inf5']:.3f}" for b in BS))
         if fam == "low":
             VB["max_fail_raw"] = max(VB[f"{f}_{b}"]["rules"][k]["fail_raw"] for f in ("lf", "high", "low") for b in BS
                                      for k in ("rule", "oracle", "rejection", "hultberg"))

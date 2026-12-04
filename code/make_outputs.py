@@ -95,7 +95,8 @@ fig.subplots_adjust(left=0.1, right=0.99, top=0.9, bottom=0.3, wspace=0.08)
 # 2. For each rule and each of 31 checkpoints, the excess coverage of the deployed threshold on each path.
 # 3. Solid lines: median over paths; dotted lines: 90% quantile over paths; markers on every third checkpoint.
 # 4. Grey curve: sqrt(2 V* (log(1/delta) + log log m) / m), with V* computed from the design.
-# 5. Both axes logarithmic; a value of 5 means that the full set is deployed.
+# 5. Both axes logarithmic; thresholds rounded up to the grid, so a value of 5 means that the threshold lies above
+#    the last interior grid point (4.94 points), which includes the full set (Table 1 counts the full set).
 fig.savefig(OUT / "figures" / "fig_rare.pdf"); FIGS["fig_rare"] = fig
 open(TAB / "table_rare.tex", "w").write("\n".join(rows[:-1]) + "\n")
 
@@ -126,7 +127,8 @@ fig.subplots_adjust(left=0.1, right=0.99, top=0.89, bottom=0.34, wspace=0.08)
 # 1. Three families of two-valued likelihood ratios, largest weight B in {5, 10, 21, 50, 100} (sim_ext.py, cfg_varyB).
 # 2. 500 simulated paths per family and B, alpha = delta = 0.05; excess coverage of each rule at m = 100,000.
 # 3. Markers and lines: median over paths. Grey curve: sqrt(2 V* (log(1/delta) + log log m) / m) at m = 100,000.
-# 4. Both axes logarithmic; a value of 5 means that the full set is deployed.
+# 4. Both axes logarithmic; thresholds rounded up to the grid, so a value of 5 means that the threshold lies above
+#    the last interior grid point (4.94 points), which includes the full set (summaries.py counts the full set).
 fig.savefig(OUT / "figures" / "fig_varyB.pdf"); FIGS["fig_varyB"] = fig
 
 # ------------------------------------------------------------------ figure: vary delta
