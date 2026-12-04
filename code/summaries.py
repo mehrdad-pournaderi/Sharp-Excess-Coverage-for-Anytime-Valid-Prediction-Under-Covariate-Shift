@@ -56,7 +56,9 @@ def main(res, out):
             X = Z[k]; med = np.median(X, 0)
             S[kind][k] = dict(med=fl(100 * med[[i3, i4, i5]]), q90=fl(100 * np.quantile(X, 0.9, axis=0)[[i3, i4, i5]]),
                               se=[boot_med(100 * X[:, i]) for i in (i3, i4, i5)],
-                              full3=float((X[:, i3] >= ALPHA - 1e-12).mean()), fail=float((X < 0).any(axis=1).mean()),
+                              full3=float(Z["_inf_" + k][:, i3].mean()),          # exact threshold +infinity at m = 10^3
+                              ceil3=float((X[:, i3] >= ALPHA - 1e-12).mean()),   # threshold above the last interior grid point
+                              fail=float((X < 0).any(axis=1).mean()),
                               fail_raw=float(Z["_raw_" + k].any(axis=1).mean()),
                               first_notfull=int(ck[np.argmax(med < ALPHA - 1e-12)]),
                               p_ge_pi_1e3=float((X[:, i3] >= PI_A - 1e-12).mean()))
@@ -80,7 +82,7 @@ def main(res, out):
         ratios[kind] = r
         rep.append(f"rare, {kind}: medians (pp) at 1e3, 1e4, 1e5")
         for k in RULES:
-            rep.append(f"   {k:12s} " + "  ".join(f"{v:.3f}" for v in S[kind][k]["med"]) + f"   full at 1e3 {S[kind][k]['full3']:.3f}")
+            rep.append(f"   {k:12s} " + "  ".join(f"{v:.3f}" for v in S[kind][k]["med"]) + f"   full at 1e3 {S[kind][k]['full3']:.3f} (grid ceiling {S[kind][k]['ceil3']:.3f})")
         rep.append(f"   ratios of medians at 1e5: rule/oracle {r['rule_over_oracle_1e5']:.3f} (se {r['rule_over_oracle_1e5_se']:.3f}), "
                    f"plug-in/oracle {r['plugin_over_oracle_1e5']:.3f} ({r['plugin_over_oracle_1e5_se']:.3f}), "
                    f"fixed alpha/oracle {r['fixed_alpha_over_oracle_1e5']:.3f} ({r['fixed_alpha_over_oracle_1e5_se']:.3f}), "
@@ -134,7 +136,7 @@ def main(res, out):
                    + "; V* " + " ".join(f"{VB[f'{fam}_{b}']['design']['Vstar']:.4f}" for b in BS))
         if fam == "lf":
             rep.append("   rule / R_m of the minimax theorem: " + " ".join(f"{v:.2f}" for v in g("rule") / np.array([VB[f"lf_{b}"]["Rm"] for b in BS]))
-                       + "; Hultberg full-set fraction " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['full5']:.3f}" for b in BS))
+                       + "; Hultberg fraction at the grid ceiling " + " ".join(f"{VB[f'lf_{b}']['rules']['hultberg']['full5']:.3f}" for b in BS))
         if fam == "low":
             VB["max_fail_raw"] = max(VB[f"{f}_{b}"]["rules"][k]["fail_raw"] for f in ("lf", "high", "low") for b in BS
                                      for k in ("rule", "oracle", "rejection", "hultberg"))

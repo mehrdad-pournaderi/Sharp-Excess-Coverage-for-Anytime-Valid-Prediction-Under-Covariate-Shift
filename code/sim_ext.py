@@ -11,6 +11,11 @@ The deployed threshold is therefore the exact threshold inf{t : W_m(t) >= 1/delt
 The exact threshold undercovers if and only if W_m(q) >= 1/delta, where q is the target quantile; this
 event is recorded for every rule and checkpoint in the arrays _raw_<rule> ("raw" failures).  A raw failure
 is not always a failure of the rounded threshold, since the first grid point below q has ETA = -0.0005.
+The last grid point has ETA = ALPHA: no score lies in its tail, so the wealth there is the wealth just above
+all observed scores.  A recorded excess coverage of ALPHA therefore means that the exact threshold lies above
+the last interior grid point (ETA = 0.04939); it is +infinity (the full set) only if the wealth at the last
+grid point is still below 1/delta.  Configurations with record_inf = True store this event for every rule
+and checkpoint in the arrays _inf_<rule>.
 
 Experiments (functions exp_*):  rare (rerun of the rare-subgroup design), varyB, sens (tuning constants),
 delta (sample size needed at a fixed excess as delta decreases) and kl_table (the projection K(P,t)).
@@ -201,10 +206,14 @@ def one_path(args):
     ua = np.empty(0); uo = np.empty(0)
     out = {}
 
+    rec_inf = bool(cfg.get("record_inf"))
+
     def put(name, k, logW):
         ok = np.nonzero(logW[:-1] >= thr)[0]
         out.setdefault(name, np.empty(len(CHK)))[k] = ETA[ok[0]] if len(ok) else ALPHA
         out.setdefault("_raw_" + name, np.zeros(len(CHK), bool))[k] = logW[-1] >= thr      # W_m(q) >= 1/delta
+        if rec_inf:                                 # exact threshold +infinity: no crossing even with an empty tail
+            out.setdefault("_inf_" + name, np.zeros(len(CHK), bool))[k] = logW[-2] < thr
 
     a = 0; nA_seen = np.empty(len(CHK)); cpath = np.empty(len(CHK))
     for k, b in enumerate(CHK):
@@ -241,6 +250,8 @@ def one_path(args):
             ok = np.nonzero(cert[:-1])[0]
             out.setdefault("hultberg", np.empty(len(CHK)))[k] = ETA[ok[0]] if len(ok) else ALPHA
             out.setdefault("_raw_hultberg", np.zeros(len(CHK), bool))[k] = cert[-1]
+            if rec_inf:
+                out.setdefault("_inf_hultberg", np.zeros(len(CHK), bool))[k] = not cert[-2]
         nA_seen[k] = len(ua)
         a = b
     out["_nA"] = nA_seen; out["_c"] = cpath
@@ -262,7 +273,7 @@ ALL_RULES = ["plugin", "dense", "oracle", "fixed_alpha", "fixed_1", "rejection",
 
 
 def cfg_rare(kind, seed):
-    return dict(BASE, pA=5e-4, piA=0.0105, kind=kind, seed=seed, rules=ALL_RULES)
+    return dict(BASE, pA=5e-4, piA=0.0105, kind=kind, seed=seed, rules=ALL_RULES, record_inf=True)
 
 
 def cfg_varyB(family, B, seed):

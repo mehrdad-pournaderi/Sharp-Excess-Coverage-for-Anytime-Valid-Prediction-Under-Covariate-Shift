@@ -84,7 +84,7 @@ for ax, kind, lt, title, head in [(axs[0], "high", "a", "Subgroup scores in the 
     for key, lab in ORDER:
         X = Z[key]; med = 100 * np.median(X, 0); q90 = 100 * np.quantile(X, 0.9, axis=0)
         cells = " & ".join(f"{med[i]:.2f} ({q90[i]:.2f})" for i in idx)
-        rows.append(f"{lab} & {cells} & {(X[:, idx[0]] >= ALPHA - 1e-12).mean():.2f} & {Z['_raw_' + key].any(axis=1).mean():.3f} \\\\")
+        rows.append(f"{lab} & {cells} & {Z['_inf_' + key][:, idx[0]].mean():.2f} & {Z['_raw_' + key].any(axis=1).mean():.3f} \\\\")
     rows.append("\\addlinespace")
 axs[0].set_ylabel("excess coverage $\\Delta_m$\n(percentage points)")
 h, l = axs[0].get_legend_handles_labels(); o = [4, 3, 2, 1, 0]

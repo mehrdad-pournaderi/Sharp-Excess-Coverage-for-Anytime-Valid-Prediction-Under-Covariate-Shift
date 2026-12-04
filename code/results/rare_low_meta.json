@@ -29,7 +29,8 @@
    "fixed_1",
    "rejection",
    "hultberg"
-  ]
+  ],
+  "record_inf": true
  },
  "R": 1000,
  "design": {

@@ -80,14 +80,18 @@ tracked, and the stored results in `code/results/` are never overwritten.
 
 * `<name>.npz` and `<name>_meta.json` for each synthetic configuration. The arrays have one row per
   path and one column per checkpoint (31 sample sizes from 100 to 100,000) and hold the excess coverage
-  of the deployed set as a fraction; 0.05 means that the full set is deployed, and a negative value is a
-  coverage failure. The keys are `rule` (Algorithm 1), `plugin` and `dense` (its two components run
+  of the deployed set as a fraction; a negative value is a coverage failure, and 0.05 means that the
+  threshold lies above the last interior point of the grid (excess 4.94 percentage points), which includes
+  the full set but is not the same event. The keys are `rule` (Algorithm 1), `plugin` and `dense` (its two components run
   alone), `oracle` (the coefficient c* known), `fixed_alpha` and `fixed_1` (constant coefficients),
   `rejection` (Baseline I) and `hultberg` (Baseline II); `_nA` is the number of subgroup points seen and
   `_c` the plug-in coefficient. The simulation certifies thresholds on a grid, so these arrays describe the
   threshold of the rule rounded up to that grid. `_raw_<rule>` records, for every path and checkpoint,
   whether the unrounded threshold undercovers (its wealth at the target quantile has reached 1/delta);
-  the failure rates of the rare-subgroup table are computed from these flags. For the delta experiment, `frac_<rule>` is the fraction of paths that
+  the failure rates of the rare-subgroup table are computed from these flags. In the two rare-subgroup
+  files, `_inf_<rule>` records whether the unrounded threshold is +infinity (the wealth just above all
+  observed scores is still below 1/delta); the column "full set" of that table is computed from these
+  flags. For the delta experiment, `frac_<rule>` is the fraction of paths that
   certify the threshold with excess 1 percentage point at each of 301 sample sizes, for each of ten levels,
   and `first_<rule>` is the first such sample size on each path. The meta file records the configuration
   with its seed, the constants of the design and the checkpoints.
@@ -197,6 +201,23 @@ hand; the files in `data/` are the ones that every run used).
   paper with a supplement, and the table for the UCI datasets is Table S2 of that supplement. The labels
   that `code/summaries.py` prints and the header of `code/sim_ext.py` name the theorems by their content,
   because the numbers of the theorems changed when a theorem was added to the paper. No number changes.
+
+## Changes since the third commit
+
+* **Full sets in the rare-subgroup table (`code/sim_ext.py`, `code/summaries.py`, `code/make_outputs.py`).**
+  The table counted a path as deploying the full set when its excess coverage on the grid was 0.05. The
+  last grid point has an empty tail, so this also counted finite thresholds above the last interior grid
+  point. The simulation now records, for the configurations with `record_inf` (the two rare-subgroup
+  designs), whether the unrounded threshold is +infinity, in the arrays `_inf_<rule>`, and the table uses
+  them. One printed entry changes: plug-in component alone, subgroup in the tail, m = 1,000: 0.66 (661 of
+  1,000 paths) instead of 0.67 (665 paths at the grid ceiling). Example of the difference: Algorithm 1,
+  subgroup low, m = 200: 109 paths at the grid ceiling, none with an infinite threshold.
+* **Stored results.** `rare_high.npz` and `rare_low.npz` gained the eight arrays `_inf_<rule>`; their 18
+  earlier arrays are unchanged bit for bit, and the meta files gained `record_inf` in the configuration.
+  The new arrays come from a rerun of the two designs (1,000 paths each, 319 s on two cores) whose other arrays equal the stored ones up to 7e-18, which is one unit in
+  the last place of the grid values; `code/verify.py` passes on that rerun (2 of 2 comparisons).
+* **Not rerun for this change:** the other synthetic experiments and the UCI experiment, whose code path
+  for a configuration without `record_inf` is unchanged.
 
 ## Notes
 
