@@ -7,6 +7,10 @@ v = v0 = (1-piA)/(1-pA) off A, and B = vA.  Off A the score is Unif(0,1).  On A 
 The least favourable family of Theorem 6 is kind 'high' with piA = 1 and pA = 1/B (v = B on A, 0 off A).
 Each observation is stored as U = Q(S >= s), so 1{S >= t} = 1{U <= Q(S >= t)}; thresholds are
 certified on a grid of target tails ALPHA - ETA, and the excess coverage of a threshold is its ETA.
+The deployed threshold is therefore the exact threshold inf{t : W_m(t) >= 1/delta} rounded up to the grid.
+The exact threshold undercovers if and only if W_m(q) >= 1/delta, where q is the target quantile; this
+event is recorded for every rule and checkpoint in the arrays _raw_<rule> ("raw" failures).  A raw failure
+is not always a failure of the rounded threshold, since the first grid point below q has ETA = -0.0005.
 
 Experiments (functions exp_*):  rare (rerun of the rare-subgroup design), varyB, sens (tuning constants),
 delta (sample size needed at a fixed excess as delta decreases) and kl_table (the projection K(P,t)).
@@ -17,6 +21,7 @@ import numpy as np
 ALPHA = 0.05
 ETA = np.concatenate([[-0.002, -0.001, -0.0005], np.geomspace(1e-5, ALPHA, 700)])
 PG = ALPHA - ETA
+PGX = np.concatenate([PG, [ALPHA]])      # the grid, then the tail probability of q itself (raw failures)
 CS_DENSE = np.array([-0.5, 0.0, 0.05, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
 SS = np.searchsorted
 
@@ -188,7 +193,7 @@ def one_path(args):
     rng = np.random.default_rng([cfg["seed"], rep])
     isA, U = des.draw(rng, M)
     keep = rng.random(M) < np.where(isA, vA, v0) / B
-    nG = len(PG)
+    nG = len(PGX)
     LWp = {n: np.zeros((len(v[1]), nG)) for n, v in S["pv"].items()}
     LWd = np.zeros((len(S["lwd"]), nG))
     LWf = {k: np.zeros((len(S["lp"]), nG)) for k in S["lf_fx"]}
@@ -197,14 +202,15 @@ def one_path(args):
     out = {}
 
     def put(name, k, logW):
-        ok = np.nonzero(logW >= thr)[0]
+        ok = np.nonzero(logW[:-1] >= thr)[0]
         out.setdefault(name, np.empty(len(CHK)))[k] = ETA[ok[0]] if len(ok) else ALPHA
+        out.setdefault("_raw_" + name, np.zeros(len(CHK), bool))[k] = logW[-1] >= thr      # W_m(q) >= 1/delta
 
     a = 0; nA_seen = np.empty(len(CHK)); cpath = np.empty(len(CHK))
     for k, b in enumerate(CHK):
         Ub, Ab = U[a:b], isA[a:b]
         ua_b, uo_b = np.sort(Ub[Ab]), np.sort(Ub[~Ab])
-        cnt = (SS(ua_b, PG, side="right"), len(ua_b), SS(uo_b, PG, side="right"), len(uo_b))
+        cnt = (SS(ua_b, PGX, side="right"), len(ua_b), SS(uo_b, PGX, side="right"), len(uo_b))
         lpl = {}
         for n, (clip, lp, lwp) in S["pv"].items():
             c_i = plugin_c(ua, uo, des, clip) if a > 0 else ALPHA          # from the earlier batches only
@@ -224,15 +230,17 @@ def one_path(args):
             put(kf, k, lse(S["lwp"], LWf[kf]))
         ua, uo = merge(ua, ua_b), merge(uo, uo_b)
         if "rejection" in rules:
-            ur = np.sort(Ub[keep[a:b]]); nge = SS(ur, PG, side="right")
+            ur = np.sort(Ub[keep[a:b]]); nge = SS(ur, PGX, side="right")
             LWr += S["lf_rs"][:, 0:1] * nge[None, :] + S["lf_rs"][:, 1:2] * (len(ur) - nge)[None, :]
             put("rejection", k, lse(S["lwp"], LWr))
         if "hultberg" in rules:
             NA, N0 = len(ua), len(uo)
-            below = vA * (NA - SS(ua, PG, side="right")) + v0 * (N0 - SS(uo, PG, side="right"))
+            below = vA * (NA - SS(ua, PGX, side="right")) + v0 * (N0 - SS(uo, PGX, side="right"))
             Wn = vA ** 2 * NA + v0 ** 2 * N0
-            ok = np.nonzero(below >= (1 - ALPHA) * b + hzr_b(max(Wn, m0), m0, delta))[0]
+            cert = below >= (1 - ALPHA) * b + hzr_b(max(Wn, m0), m0, delta)
+            ok = np.nonzero(cert[:-1])[0]
             out.setdefault("hultberg", np.empty(len(CHK)))[k] = ETA[ok[0]] if len(ok) else ALPHA
+            out.setdefault("_raw_hultberg", np.zeros(len(CHK), bool))[k] = cert[-1]
         nA_seen[k] = len(ua)
         a = b
     out["_nA"] = nA_seen; out["_c"] = cpath

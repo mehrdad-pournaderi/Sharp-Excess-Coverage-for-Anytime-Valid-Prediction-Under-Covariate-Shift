@@ -1,10 +1,12 @@
-"""Experiment 5 (Table 4): recalibration on four UCI datasets under exponential-tilt shift.
+"""Experiment 5 (the UCI table): recalibration on four UCI datasets under exponential-tilt shift.
 
 Design of Pournaderi (2026a, Sec. 6.3): a random forest (200 trees, min_samples_leaf = 5) is fitted on a
 training split; the remaining pool is the source population P (its empirical law) and the target Q is its
 exponential tilt, v(x) = exp(x'beta) / mean_pool exp(x'beta).  Score S = |y - yhat|, so the prediction set
 {y : |y - yhat| <= tau} has length 2 tau in the units of y.  Calibration streams are i.i.d. draws from the pool,
 thresholds are recomputed at 31 geometric checkpoints from 100 to 10^5, coverage under Q is exact on the pool.
+Thresholds are computed exactly (scan_candidates, first_crossing): the candidates are the distinct pool
+scores, the wealth is taken at the right limit of each candidate, and the largest pool score is a candidate.
 Rules: 'rule' (Algorithm 1: half plug-in Robbins component, half dense full-cap mixture), 'oracle' (Robbins
 component with c* computed on the pool), 'rejection' (thinning with probability v/B, then unweighted betting
 with Robbins bets) and 'hultberg' (Hultberg et al. 2026, Thm 4.8, m0 = 1000).
@@ -99,20 +101,59 @@ def r_V(c, alpha, B, vmin):
     return c - alpha + (1 - c) * np.where(c <= 1, B, vmin)
 
 
+def scan_candidates(S, FQc, g_low=0):
+    """Candidate thresholds for the exact inversion of the wealth on a sorted pool S.
+
+    The wealth W(t) uses 1{S >= t}: it is a left-continuous step function of t that is constant between
+    consecutive distinct pool scores and beyond the largest one.  Hence inf{t : W(t) >= 1/delta} is the
+    smallest candidate c among the distinct scores (and the score just below the scanned range, or -inf)
+    whose RIGHT limit W(c+), computed with 1{S > c}, reaches 1/delta.  The last candidate is the largest pool
+    score: a crossing there certifies the finite threshold max(S).
+    Returns the candidates, the number of pool points with S <= candidate, and F_Q at each candidate.
+    """
+    cand = np.concatenate([[S[g_low - 1] if g_low > 0 else -np.inf], np.unique(S[g_low:])])
+    split = np.searchsorted(S, cand, side="right")
+    FQ_at = np.concatenate([[0.0], FQc])[split]
+    return cand, split, FQ_at
+
+
+def wealth_increment(Bm, Am, cnt, split):
+    """log-wealth increment at the right limit of every candidate c, for every component (rows of Bm, Am):
+    sum over pool points with S <= c of cnt * Bm, plus sum over pool points with S > c of cnt * Am."""
+    cB = np.concatenate([np.zeros((Bm.shape[0], 1)), np.cumsum(Bm * cnt[None, :], axis=1)], axis=1)
+    totA = Am @ cnt
+    cA = np.concatenate([np.zeros((Am.shape[0], 1)), np.cumsum(Am * cnt[None, :], axis=1)], axis=1)
+    return cB[:, split] + totA[:, None] - cA[:, split]
+
+
+def first_crossing(lw, thr, cand, FQ_at):
+    """(excess coverage, threshold) of the first candidate whose right-limit log-wealth reaches thr."""
+    ok = np.nonzero(lw >= thr)[0]
+    return (FQ_at[ok[0]] - (1 - alpha), cand[ok[0]]) if len(ok) else (alpha, np.inf)
+
+
+def plugin_coefficient(C, v, S, clip=CLIP):
+    """Clipped empirical regression coefficient of v 1{S >= q_hat} on v, from the counts C of the pool points
+    drawn so far.  q_hat is the weighted empirical (1 - alpha)-quantile, and every pool point whose score
+    equals q_hat counts as S >= q_hat (tied scores are not split)."""
+    a = C.sum()
+    wv = C * v
+    cw = np.cumsum(wv[::-1])                                   # weighted mass from the top score down
+    kk = int(np.searchsorted(cw, alpha * wv.sum(), side="right")) + 1
+    top = (S >= S[len(S) - kk]).astype(float)                  # {S >= q_hat}
+    mv, mv2 = (C @ v) / a, (C @ v ** 2) / a
+    y1, y2 = (C @ (v * top)) / a, (C @ (v ** 2 * top)) / a
+    var = mv2 - mv * mv
+    return float(np.clip((y2 - mv * y1) / var, -clip, clip)) if var > 1e-12 else alpha
+
+
 def run(name, R, tilt="original", pool="fit"):
     """Returns (summaries, per-stream arrays, pool)."""
     S, v, B, q, FQc, info, pool_arrays = setting(name, tilt, pool)
     n = len(S)
     g_low = int(np.searchsorted(FQc, max(1 - alpha - 0.2, 0.0)))
     g_low = int(np.searchsorted(S, S[g_low], side="left"))
-    grid = np.unique(S[g_low:])
-    start = np.searchsorted(S, grid, side="left")          # first pool index with S >= grid value
-    # The wealth W(t) uses 1{S >= t}: it is left-continuous and constant on (s', s] for consecutive distinct
-    # pool scores s' < s.  So if s is the first grid value with W(s) >= 1/delta, the threshold
-    # inf{t : W(t) >= 1/delta} is the previous distinct pool score s', and the deployed set {S <= s'} has
-    # target coverage F_Q(s') = F_Q(s-).
-    FQleft = np.concatenate([[0.0], FQc])[start]                                   # F_Q(grid-)
-    prev = np.where(start > 0, S[np.maximum(start - 1, 0)], -np.inf)               # previous distinct pool score
+    cand, split, FQ_at = scan_candidates(S, FQc, g_low)       # the scan starts where F_Q = 1 - alpha - 0.2
     gall = np.unique(S)                                                            # all distinct pool scores
     gend = np.searchsorted(S, gall, side="right") - 1                              # last pool index of each tie group
     # components
@@ -132,11 +173,7 @@ def run(name, R, tilt="original", pool="fit"):
     Br_, Ar_ = np.log1p(lr * alpha), np.log1p(lr * (alpha - 1))
 
     def inc(Bm, Am, cnt):
-        """log-wealth increment on the grid: sum_{S_p < t} cnt_p B_p + sum_{S_p >= t} cnt_p A_p."""
-        cB = np.concatenate([np.zeros((Bm.shape[0], 1)), np.cumsum(Bm * cnt[None, :], axis=1)], axis=1)
-        totA = Am @ cnt
-        cA = np.concatenate([np.zeros((Am.shape[0], 1)), np.cumsum(Am * cnt[None, :], axis=1)], axis=1)
-        return cB[:, start] + totA[:, None] - cA[:, start]
+        return wealth_increment(Bm, Am, cnt, split)
 
     def lse(logw, LW):
         a = logw[:, None] + LW
@@ -146,8 +183,7 @@ def run(name, R, tilt="original", pool="fit"):
     thr = np.log(1 / delta)
 
     def first(lw):
-        ok = np.nonzero(lw >= thr)[0]
-        return (FQleft[ok[0]] - (1 - alpha), prev[ok[0]]) if len(ok) else (alpha, np.inf)
+        return first_crossing(lw, thr, cand, FQ_at)
     names = ["rule", "oracle", "rejection", "hultberg"]
     DEL = {k: np.full((R, len(CHK)), np.nan) for k in names}
     TAU = {k: np.full((R, len(CHK)), np.nan) for k in names}
@@ -156,27 +192,15 @@ def run(name, R, tilt="original", pool="fit"):
     for rep in range(R):
         idx = rng.integers(0, n, size=M)
         keep = rng.random(M) < v[idx] / B
-        LWp = np.zeros((len(lp), len(grid)))
-        LWd = np.zeros((len(dc_l), len(grid)))
-        LWo = np.zeros((len(lo_), len(grid)))
-        LWr = np.zeros((len(lr), len(grid)))
+        LWp = np.zeros((len(lp), len(cand)))
+        LWd = np.zeros((len(dc_l), len(cand)))
+        LWo = np.zeros((len(lo_), len(cand)))
+        LWr = np.zeros((len(lr), len(cand)))
         C = np.zeros(n)
         a = 0
         for k, b in enumerate(CHK):
             # plug-in coefficient from the earlier batches
-            if a == 0:
-                ci = alpha
-            else:
-                wv = C * v
-                tot = wv.sum()
-                cw = np.cumsum(wv[::-1])                       # from the top score down
-                kk = int(np.searchsorted(cw, alpha * tot, side="right")) + 1
-                top = np.zeros(n)
-                top[n - kk:] = 1.0                             # approx. {S >= q_hat}
-                mv, mv2 = (C @ v) / a, (C @ v ** 2) / a
-                y1, y2 = (C @ (v * top)) / a, (C @ (v ** 2 * top)) / a
-                var = mv2 - mv * mv
-                ci = float(np.clip((y2 - mv * y1) / var, -CLIP, CLIP)) if var > 1e-12 else alpha
+            ci = alpha if a == 0 else plugin_coefficient(C, v, S)
             cnt = np.bincount(idx[a:b], minlength=n).astype(float)
             lam_i = np.minimum(lp, 1 / (2 * r_cap(ci, alpha, B)))
             Bp, Ap = logf(np.full(len(lp), ci), lam_i, v)

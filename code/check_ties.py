@@ -11,9 +11,21 @@ threshold inf{t : W(t) >= 1/delta} is therefore the smallest observed score s wh
 Checks: (1) the case of 48 tied scores (v = 1, alpha = delta = 0.1, one bet 0.5), where the threshold is the
 tied score and the scan of W at the observed scores returns +infinity; (2) agreement of the exact scan with a
 brute-force evaluation between the distinct scores on random samples with many ties.
+
+The routines of the UCI experiment (sim_uci.py) are then tested themselves: (3) a pool in which the wealth
+crosses only above the largest score, where the threshold is that score and not +infinity; (4) agreement of
+the experiment's inversion with the exact scan on random pools with tied scores; (5) agreement of the
+experiment's plug-in coefficient with its definition, Cov(v, v 1{S >= q_hat}) / Var(v) with q_hat the weighted
+empirical quantile, when several pool points are tied at q_hat.
 Usage: python code/check_ties.py
 """
+import os
+import sys
+
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sim_uci  # noqa: E402
 
 
 def log_wealth(t, S, v, comps, alpha, right=False):
@@ -55,6 +67,36 @@ def threshold_brute(S, v, comps, alpha, delta):
     return np.inf
 
 
+def threshold_experiment(S, v, cnt, comps, delta):
+    """Threshold of the UCI experiment's inversion for the sorted pool (S, v) observed with multiplicities cnt."""
+    a = sim_uci.alpha
+    cand, split, FQ_at = sim_uci.scan_candidates(S, np.cumsum(v / len(S)))
+    cs = np.array([c for c, _, _ in comps]); lams = np.array([l for _, l, _ in comps]); pis = np.array([w for _, _, w in comps])
+    base = a + cs[:, None] * (v[None, :] - 1)
+    lw = np.log(pis)[:, None] + sim_uci.wealth_increment(np.log1p(lams[:, None] * base), np.log1p(lams[:, None] * (base - v[None, :])),
+                                                         cnt.astype(float), split)
+    mix = lw.max(0) + np.log(np.exp(lw - lw.max(0)).sum(0))
+    return sim_uci.first_crossing(mix, np.log(1 / delta), cand, FQ_at)[1]
+
+
+def coefficient_by_definition(S, v, clip):
+    """Clipped Cov(v, v 1{S >= q_hat}) / Var(v) on a sample; q_hat = max{s : sum of v over S >= s exceeds alpha sum v}."""
+    u = np.unique(S)
+    tail = np.array([v[S >= s].sum() for s in u])
+    q_hat = u[np.nonzero(tail > sim_uci.alpha * v.sum())[0][-1]]
+    y = v * (S >= q_hat)
+    return float(np.clip((np.mean(v * y) - v.mean() * y.mean()) / (np.mean(v ** 2) - v.mean() ** 2), -clip, clip))
+
+
+def coefficient_row_slice(C, v, S, clip):
+    """The earlier update, which started the tail at the pool row that defines q_hat and so could split a tie."""
+    a = C.sum(); n = len(S); wv = C * v
+    kk = int(np.searchsorted(np.cumsum(wv[::-1]), sim_uci.alpha * wv.sum(), side="right")) + 1
+    top = np.zeros(n); top[n - kk:] = 1.0
+    mv, mv2 = (C @ v) / a, (C @ v ** 2) / a
+    return float(np.clip(((C @ (v ** 2 * top)) / a - mv * (C @ (v * top)) / a) / (mv2 - mv * mv), -clip, clip))
+
+
 if __name__ == "__main__":
     # (1) 48 tied scores
     S, v, comps = np.full(48, 1.0), np.ones(48), [(0.1, 0.5, 1.0)]
@@ -83,3 +125,46 @@ if __name__ == "__main__":
     print(f"random samples: exact scan and brute force differ on {n_diff} of {n};",
           f"the scan at the observed scores differs from the exact threshold on {n_naive_diff} of {n}")
     assert n_diff == 0
+
+    # (3) the experiment's inversion: a crossing only above the largest pool score certifies that score
+    a_, d_ = sim_uci.alpha, sim_uci.delta
+    pool_S, pool_v, cnt = np.array([1.0, 2.0, 3.0]), np.ones(3), np.array([0, 0, 62])
+    comps = [(a_, 0.5, 1.0)]
+    t3 = threshold_experiment(pool_S, pool_v, cnt, comps, d_)
+    e3 = threshold_exact(np.repeat(pool_S, cnt), np.repeat(pool_v, cnt), comps, a_, d_)
+    print("62 observations at the largest pool score: threshold of the experiment's routine:", t3, "| exact:", e3)
+    assert t3 == 3.0 and e3 == 3.0
+
+    # (4) the experiment's inversion against the exact scan on random pools with tied scores
+    rng = np.random.default_rng(6)
+    n_diff, n_top, n = 0, 0, 300
+    for _ in range(n):
+        npool = int(rng.integers(20, 200))
+        pool_v = np.exp(rng.normal(0, 1.0, npool)); pool_v /= pool_v.mean()
+        pool_S = np.sort(np.round(rng.random(npool), 1 if rng.random() < 0.5 else 2))
+        Bmax = pool_v.max()
+        r = lambda c: c - a_ + (1 - c) * (Bmax if c <= 1 else 0.0)
+        comps = [(c, f / r(c), 1 / 9) for c in (a_, 0.5, 1.0) for f in (0.1, 0.4, 0.9)]
+        cnt = np.bincount(rng.integers(0, npool, size=int(rng.integers(50, 4000))), minlength=npool)
+        te = threshold_experiment(pool_S, pool_v, cnt, comps, d_)
+        tx = threshold_exact(np.repeat(pool_S, cnt), np.repeat(pool_v, cnt), comps, a_, d_)
+        n_diff += te != tx
+        n_top += te == pool_S[-1]
+    print(f"random pools with ties: the experiment's inversion and the exact scan differ on {n_diff} of {n}",
+          f"(the largest pool score is the threshold on {n_top})")
+    assert n_diff == 0
+
+    # (5) the experiment's plug-in coefficient with pool points tied at the empirical quantile
+    worst, n_slice = 0.0, 0
+    for _ in range(n):
+        npool = int(rng.integers(20, 200))
+        pool_v = np.exp(rng.normal(0, 1.0, npool)); pool_v /= pool_v.mean()
+        pool_S = np.sort(np.round(rng.random(npool), 1))                    # eleven distinct scores: the quantile is tied
+        cnt = np.bincount(rng.integers(0, npool, size=int(rng.integers(200, 4000))), minlength=npool).astype(float)
+        c_exp = sim_uci.plugin_coefficient(cnt, pool_v, pool_S)
+        c_def = coefficient_by_definition(np.repeat(pool_S, cnt.astype(int)), np.repeat(pool_v, cnt.astype(int)), sim_uci.CLIP)
+        worst = max(worst, abs(c_exp - c_def))
+        n_slice += abs(coefficient_row_slice(cnt, pool_v, pool_S, sim_uci.CLIP) - c_def) > 1e-9
+    print(f"tied quantile: the experiment's coefficient differs from its definition by at most {worst:.1e} on {n} pools;",
+          f"a row slice that splits the tie differs on {n_slice} of {n}")
+    assert worst < 1e-9

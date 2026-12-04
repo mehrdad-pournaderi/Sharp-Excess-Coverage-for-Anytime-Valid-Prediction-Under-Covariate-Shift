@@ -1,7 +1,7 @@
 # Sharp Excess Coverage for Anytime-Valid Prediction Under Covariate Shift: code
 
 This repository contains the code, the data and the stored results for the numerical part of the paper
-(Section 6 and Appendix D): every simulation, every table and every figure, and the numbers quoted in
+(Section 6, and the simulation details in its supplement): every simulation, every table and every figure, and the numbers quoted in
 the text. The paper itself is not part of the repository.
 
 ## Quick start
@@ -28,15 +28,21 @@ single steps and their options.
 
 | In the paper | Stored results (`code/results/`) | Rerun with | Built by `reproduce.py outputs` |
 |---|---|---|---|
-| Experiments 1-2, Figure 1, Table 2 (rare subgroup) | `rare_high`, `rare_low` | `reproduce.py synthetic --only rare` | `figures/fig_rare.pdf`, `tables/table_rare.tex` |
-| Experiment 3, Figure 2 (largest weight B) | `varyB_{lf,high,low}_{5,10,21,50,100}` | `reproduce.py synthetic --only varyB` | `figures/fig_varyB.pdf` |
-| Experiment 4, Figure 3 (level delta) | `delta_high`, `delta_low` | `reproduce.py synthetic --only delta` | `figures/fig_delta.pdf` |
-| Table 3 (the projection K(P,t)) | none: a numerical maximisation, no simulation | | `tables/table_kl.tex` |
-| Experiment 5, Table 4 (UCI datasets) | `uci_<dataset>`, `uci_pool_<dataset>` | `reproduce.py uci` | `tables/table_uci.tex` |
-| Table 5 (tuning constants) | `sens_high`, `sens_low` | `reproduce.py synthetic --only sens` | `tables/table_sens.tex` |
-| Numbers quoted in the text of Section 6 and Appendix D | | | `summaries/*.json`, `summaries/report.txt` |
-| Tie check of Appendix D | | `reproduce.py checks` | printed |
-| Monte Carlo check of Proposition 3 (Section 5.2) | | `reproduce.py checks --cap-bound` | printed |
+| Experiments 1-2: rare subgroup (figure and table) | `rare_high`, `rare_low` | `reproduce.py synthetic --only rare` | `figures/fig_rare.pdf`, `tables/table_rare.tex` |
+| Experiment 3: largest weight B (figure) | `varyB_{lf,high,low}_{5,10,21,50,100}` | `reproduce.py synthetic --only varyB` | `figures/fig_varyB.pdf` |
+| Experiment 4: level delta (figure) | `delta_high`, `delta_low` | `reproduce.py synthetic --only delta` | `figures/fig_delta.pdf` |
+| The projection K(P,t) (table) | none: a numerical maximisation, no simulation | | `tables/table_kl.tex` |
+| Experiment 5: UCI datasets (table) | `uci_<dataset>`, `uci_pool_<dataset>` | `reproduce.py uci` | `tables/table_uci.tex` |
+| Tuning constants (table) | `sens_high`, `sens_low` | `reproduce.py synthetic --only sens` | `tables/table_sens.tex` |
+| Numbers quoted in the text of Section 6 and in the simulation details | | | `summaries/*.json`, `summaries/report.txt` |
+| Tie check of the simulation details | | `reproduce.py checks` | printed |
+| Monte Carlo check of the bound on the delay caused by the cap on the bets | | `reproduce.py checks --cap-bound` | printed |
+
+The numbers of these figures and tables depend on the version of the paper. In the version with a
+separate supplement they are Figure 1 and Table 1 (rare subgroup), Figure S1 (largest weight), Figure 2
+(level), Table 2 (projection), Table 3 (UCI) and Table S1 (tuning constants), and the bound for the cap
+is Proposition S1. In the earlier single-file draft they were Figure 1 and Table 2, Figure 2, Figure 3,
+Table 3, Table 4 and Table 5, and the bound for the cap was Proposition 3.
 
 In the file names, `high` is the design in which the subgroup scores in the tail, `low` the design in
 which it scores low, and `lf` the least favourable family of Theorem 6. The table files hold the rows of
@@ -55,11 +61,11 @@ tracked, and the stored results in `code/results/` are never overwritten.
       run_ext.py            runs the synthetic experiments; lists the seeds and the numbers of paths
       sim_uci.py            the UCI experiment
       common.py             bet grids and the cap r(c), shared by the UCI experiment
-      make_outputs.py       Figures 1-3 and the rows of Tables 2-5
+      make_outputs.py       the figures and the rows of the tables
       summaries.py          the numbers quoted in the text
       verify.py             comparison of new results with the stored ones
       check_ties.py         exact threshold when scores are tied
-      check_cap_bound.py    Monte Carlo check of Proposition 3
+      check_cap_bound.py    Monte Carlo check of the bound for the cap on the bets
       prep_uci.py           conversion of the raw UCI files to data/*.csv
       results/              the results behind the paper (see below)
     data/                   the four UCI datasets as plain CSV files, with their sources
@@ -74,7 +80,10 @@ tracked, and the stored results in `code/results/` are never overwritten.
   coverage failure. The keys are `rule` (Algorithm 1), `plugin` and `dense` (its two components run
   alone), `oracle` (the coefficient c* known), `fixed_alpha` and `fixed_1` (constant coefficients),
   `rejection` (Baseline I) and `hultberg` (Baseline II); `_nA` is the number of subgroup points seen and
-  `_c` the plug-in coefficient. For the delta experiment, `frac_<rule>` is the fraction of paths that
+  `_c` the plug-in coefficient. The simulation certifies thresholds on a grid, so these arrays describe the
+  threshold of the rule rounded up to that grid. `_raw_<rule>` records, for every path and checkpoint,
+  whether the unrounded threshold undercovers (its wealth at the target quantile has reached 1/delta);
+  the failure rates of the rare-subgroup table are computed from these flags. For the delta experiment, `frac_<rule>` is the fraction of paths that
   certify the threshold with excess 1 percentage point at each of 301 sample sizes, for each of ten levels,
   and `first_<rule>` is the first such sample size on each path. The meta file records the configuration
   with its seed, the constants of the design and the checkpoints.
@@ -101,34 +110,59 @@ tracked, and the stored results in `code/results/` are never overwritten.
 
 ## How the repository was checked
 
-The checks below were run on 3 December 2026 on two machines.
+The checks below were run on 3 December 2026 on two machines, each time from a clean copy of the code.
 
 * Machine A: Linux x86-64, 2 cores, Python 3.13.18, numpy 2.5.3, matplotlib 3.11.2, scikit-learn 1.9.1
-  (the versions in `requirements.txt`). The stored UCI results were produced here.
+  (the versions in `requirements.txt`).
 * Machine B: Linux aarch64 (a virtual machine on an Apple-silicon Mac), 4 cores, Python 3.10.12,
-  numpy 2.2.6. The stored synthetic results were produced here.
+  numpy 2.2.6.
 
-What was run, each time from a clean copy of the code:
-
-1. On B, the full synthetic run (`code/run_ext.py`, 391 s). All 21 result files equal the stored ones;
-   the largest difference is 0.
-2. On A, the full UCI run with the forest fitted (`reproduce.py uci`, 739 s). The summaries equal those
-   of the run behind Table 4 of the paper; the largest difference is 0.
+1. On B, the rare-subgroup, vary-B and tuning experiments with the current code
+   (`code/run_ext.py --only rare,varyB,sens`, 356 s). The excess-coverage arrays equal those of the first
+   full run on B exactly (largest difference 0), and the stored failure flags `_raw_*` come from this run.
+   The delta experiment was last run in full on B with the first version of the code (its part of the
+   code has not changed since) and equalled the stored results exactly.
+2. On A, the full UCI run with the current code and the stored pools (`reproduce.py uci --pool stored`,
+   696 s). The stored UCI results are the output of this run. The forest was last fitted in full on A with
+   the first version of the code; that run produced the stored pools.
 3. On A, `reproduce.py quick` (104 s): 25 of 25 comparisons passed. The synthetic paths, which were
    produced on B, were reproduced on A up to 7e-18 (the size of one unit in the last place of a value
-   on the grid of excess coverages). The numerically maximised projection that is stored with the delta
-   experiment agreed up to 2e-11. The UCI streams agreed exactly.
+   on the grid of excess coverages), including the failure flags. The numerically maximised projection
+   that is stored with the delta experiment agreed up to 2e-11. The UCI streams agreed exactly.
 4. The table rows that `make_outputs.py` writes from the stored results are identical, byte for byte, to
-   the rows of Tables 2-5 of the paper. The figures show the same curves as Figures 1-3 of the paper;
+   the rows of the tables of the paper. The figures show the same curves as the figures of the paper;
    type sizes and line widths can differ slightly from the paper's files.
 5. `summaries.py` reproduces exactly every value in the summaries that were recorded when the
-   simulations of the paper were run, apart from the bootstrap standard errors (see above).
-6. On A, `reproduce.py checks --cap-bound` (20 s): the tie check passes, and the check of Proposition 3
-   gives the ratios quoted in Section 5.2 of the paper (1.4 to 1.5, and 3.9).
+   simulations of the paper were first run, apart from the bootstrap standard errors (see above).
+6. On A, `reproduce.py checks --cap-bound` (20 s, first version of the code; these two scripts' inputs
+   have not changed): the check of the bound for the cap gives the ratios quoted in the paper
+   (1.4 to 1.5, and 3.9). The tie checks were rerun with the current code and pass.
 
 Not checked: `reproduce.py all` as one command (its steps were run one by one, as listed above), the
-full synthetic run on machine A (only the first 20 paths of each configuration), and `code/prep_uci.py`
-(the raw UCI downloads were not at hand; the files in `data/` are the ones that every run used).
+full synthetic run on machine A (only the first 20 paths of each configuration), a new forest fit with
+the current code (only the stored pools), and `code/prep_uci.py` (the raw UCI downloads were not at
+hand; the files in `data/` are the ones that every run used).
+
+## Changes since the first commit
+
+* **UCI experiment (`code/sim_uci.py`).** The inversion of the wealth now includes the largest pool score
+  as a candidate: when the wealth crosses only above it, the threshold is that score and not +infinity
+  (the set covers the whole pool in both cases, but its length is finite). The plug-in coefficient now
+  counts every pool point whose score equals the empirical quantile as lying in the tail; before, the
+  tail started at one pool row and could split a tie. Neither change affects validity. Over the 400
+  streams, 37 of the 12,400 thresholds of Algorithm 1 changed (21 on Wine, 16 on Concrete), 7 of the rule
+  with the oracle coefficient and 11 of rejection sampling; none changed on Abalone and CCPP or for the
+  rule of Hultberg et al. In the UCI table, the median length on Wine at m = 10,000 moved from 2.99 to 2.98 and
+  the median excess coverage from 3.79 to 3.77 percentage points; every other entry is unchanged.
+* **Tie checks (`code/check_ties.py`).** Three checks now call the routines of the UCI experiment
+  themselves: a crossing above the largest pool score, the inversion on random pools with tied scores,
+  and the coefficient with pool points tied at the empirical quantile.
+* **Synthetic experiments (`code/sim_ext.py`).** The failure of the unrounded threshold is now recorded
+  (`_raw_<rule>`), and the rare-subgroup table reports it. Before, the failure rate was that of the threshold rounded up
+  to the simulation grid, which is smaller (for Algorithm 1: 3 of 1,000 paths in each design, against 5
+  and 6). All other arrays are unchanged.
+* **Numbers in the text (`code/summaries.py`).** Failure rates of both kinds, and the largest growth rate
+  among the bets that Algorithm 1 uses, as a fraction of the projection (quoted with the figure of the level experiment).
 
 ## Notes
 

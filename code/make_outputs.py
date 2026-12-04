@@ -1,9 +1,9 @@
-"""Figures 1-3 and the rows of Tables 2-5, from the outputs of run_ext.py and sim_uci.py.
+"""The figures and the rows of the tables, from the outputs of run_ext.py and sim_uci.py.
 
 Reads <results>/*.npz, <results>/*_meta.json and <results>/uci_<dataset>.json; writes fig_rare.pdf,
 fig_varyB.pdf and fig_delta.pdf into <out>/figures and the table rows (LaTeX, one line per row) table_rare.tex
-(Table 2), table_kl.tex (Table 3), table_uci.tex (Table 4) and table_sens.tex (Table 5) into <out>/tables.
-Table 3 is computed here (the projection K(P,t) is maximised numerically by sim_ext.kl_benchmarks).
+(rare subgroup), table_kl.tex (projection), table_uci.tex (UCI) and table_sens.tex (tuning constants) into
+<out>/tables. The projection table is computed here (the projection K(P,t) is maximised numerically by sim_ext.kl_benchmarks).
 
 Usage: python code/make_outputs.py [--results DIR] [--out DIR]
        default results: code/results (the outputs behind the paper); default out: outputs
@@ -56,7 +56,7 @@ def load(name):
 
 FIGS = {}
 
-# ------------------------------------------------------------------ Figure 1 and Table 2: rare subgroup
+# ------------------------------------------------------------------ rare subgroup: figure and table
 ORDER = [("rule", "Algorithm 1"), ("plugin", "\\quad plug-in component alone"), ("dense", "\\quad dense component alone"),
          ("oracle", "oracle coefficient $c_\\star$"), ("fixed_alpha", "fixed $c = \\alpha$"), ("fixed_1", "fixed $c = 1$"),
          ("rejection", "rejection sampling"), ("hultberg", "Hultberg et al.")]
@@ -84,7 +84,7 @@ for ax, kind, lt, title, head in [(axs[0], "high", "a", "Subgroup scores in the 
     for key, lab in ORDER:
         X = Z[key]; med = 100 * np.median(X, 0); q90 = 100 * np.quantile(X, 0.9, axis=0)
         cells = " & ".join(f"{med[i]:.2f} ({q90[i]:.2f})" for i in idx)
-        rows.append(f"{lab} & {cells} & {(X[:, idx[0]] >= ALPHA - 1e-12).mean():.2f} & {(X < 0).any(axis=1).mean():.3f} \\\\")
+        rows.append(f"{lab} & {cells} & {(X[:, idx[0]] >= ALPHA - 1e-12).mean():.2f} & {Z['_raw_' + key].any(axis=1).mean():.3f} \\\\")
     rows.append("\\addlinespace")
 axs[0].set_ylabel("excess coverage $\\Delta_m$\n(percentage points)")
 h, l = axs[0].get_legend_handles_labels(); o = [4, 3, 2, 1, 0]
@@ -99,7 +99,7 @@ fig.subplots_adjust(left=0.1, right=0.99, top=0.9, bottom=0.3, wspace=0.08)
 fig.savefig(OUT / "figures" / "fig_rare.pdf"); FIGS["fig_rare"] = fig
 open(TAB / "table_rare.tex", "w").write("\n".join(rows[:-1]) + "\n")
 
-# ------------------------------------------------------------------ Figure 2: vary the largest weight B
+# ------------------------------------------------------------------ figure: vary the largest weight B
 BS = [5, 10, 21, 50, 100]
 fig, axs = plt.subplots(1, 3, figsize=(6.5, 2.75), sharey=True)
 for ax, fam, lt, title in [(axs[0], "lf", "a", "Least favourable family"), (axs[1], "high", "b", "Rare subgroup, tail"),
@@ -129,7 +129,7 @@ fig.subplots_adjust(left=0.1, right=0.99, top=0.89, bottom=0.34, wspace=0.08)
 # 4. Both axes logarithmic; a value of 5 means that the full set is deployed.
 fig.savefig(OUT / "figures" / "fig_varyB.pdf"); FIGS["fig_varyB"] = fig
 
-# ------------------------------------------------------------------ Figure 3: vary delta
+# ------------------------------------------------------------------ figure: vary delta
 fig, axs = plt.subplots(1, 2, figsize=(6.5, 3.0), sharey=True)
 for ax, kind, lt, title in [(axs[0], "high", "a", "Subgroup scores in the tail"), (axs[1], "low", "b", "Subgroup scores low")]:
     Z, meta = load(f"delta_{kind}")

@@ -1,9 +1,9 @@
 """Runs the synthetic experiments of Section 6 with sim_ext.py and writes their outputs.
 
-  rare subgroup (Experiments 1-2, Figure 1, Table 2):  1,000 paths per design
-  vary B (Experiment 3, Figure 2):                     500 paths per family and B
-  tuning constants (Table 5):                          500 paths per design
-  vary delta (Experiment 4, Figure 3):                 1,000 paths per design, m up to 10^6
+  rare subgroup (Experiments 1-2):   1,000 paths per design
+  vary B (Experiment 3):             500 paths per family and B
+  tuning constants:                  500 paths per design
+  vary delta (Experiment 4):         1,000 paths per design, m up to 10^6
 
 The seeds are listed in plan() below and are recorded in the *_meta.json file written next to each output.
 Path r of a configuration with seed s uses the random stream numpy.random.default_rng([s, r]), so a run with

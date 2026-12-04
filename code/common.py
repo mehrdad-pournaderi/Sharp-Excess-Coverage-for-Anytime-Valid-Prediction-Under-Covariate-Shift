@@ -1,9 +1,9 @@
 """Shared pieces: the Robbins-type bet grid, coefficient grids, and the cap r(c).
 
-Robbins-type grid (Lemma 3 of the paper): u_0 = 0, u_{j+1} = u_j + h0 / log(e + u_j),
+Robbins-type grid (the lemma 'A Robbins-type grid' of the paper): u_0 = 0, u_{j+1} = u_j + h0 / log(e + u_j),
 lambda_j = lambda0 * exp(-u_j), w_j = G(u_{j+1}) - G(u_j), G(u) = 1 - log(e + u)^(-iota).
 Only components with lambda_j >= lam_min are evaluated; the evaluated wealth is at most the
-full wealth on every path, so validity is kept (Remark 2 of the paper).
+full wealth on every path, so validity is kept (see the implementation note of the algorithm in the paper).
 """
 import numpy as np
 

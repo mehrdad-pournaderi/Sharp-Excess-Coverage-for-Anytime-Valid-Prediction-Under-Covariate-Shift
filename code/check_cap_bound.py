@@ -1,4 +1,4 @@
-"""Monte Carlo check of Proposition 3 (excess at a given sample size) in the rare-subgroup design,
+"""Monte Carlo check of the bound for the cap on the bets (excess coverage at a given sample size) in the rare-subgroup design,
 subgroup scores in the tail.  One betting component (weight 1) with constant coefficient c and bet lam.
 Prints the smallest eta that satisfies the condition of the proposition at beta = 0.1, the simulated
 median and 90% quantile of the excess over 400 paths, and the share of paths above the bound.

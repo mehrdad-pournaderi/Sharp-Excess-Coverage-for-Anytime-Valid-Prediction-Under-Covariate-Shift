@@ -10,7 +10,7 @@
                                  from the new runs
 
 Single steps:
-  python reproduce.py checks     [--cap-bound]            tie check; with --cap-bound also the check of Proposition 3
+  python reproduce.py checks     [--cap-bound]            tie check; with --cap-bound also the check of the bound for the cap
   python reproduce.py synthetic  [--paths N] [--only rare,varyB,sens,delta]
   python reproduce.py uci        [--streams N] [--pool fit|stored]
   python reproduce.py verify     [--results DIR]          compare DIR (default outputs/results) with code/results
