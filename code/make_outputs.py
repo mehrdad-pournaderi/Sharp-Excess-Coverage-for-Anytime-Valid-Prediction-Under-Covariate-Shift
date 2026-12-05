@@ -2,7 +2,8 @@
 
 Reads <results>/*.npz, <results>/*_meta.json and <results>/uci_<dataset>.json; writes fig_rare.pdf,
 fig_varyB.pdf and fig_delta.pdf into <out>/figures and the table rows (LaTeX, one line per row) table_rare.tex
-(rare subgroup), table_kl.tex (projection), table_uci.tex (UCI) and table_sens.tex (tuning constants) into
+(rare subgroup), table_kl.tex (projection), table_uci.tex (UCI), table_sens.tex (tuning constants) and
+table_convention.tex (deployment convention) into
 <out>/tables. The projection table is computed here (the projection K(P,t) is maximised numerically by sim_ext.kl_benchmarks).
 
 Usage: python code/make_outputs.py [--results DIR] [--out DIR]
@@ -219,4 +220,19 @@ for name, (lab, unit) in U.items():
     rows.append(f"\\quad excess (pp); full sets at $10^3$: {full} & & & " + " & ".join(cells) + " \\\\")
     rows.append("\\addlinespace")
 open(TAB / "table_uci.tex", "w").write("\n".join(rows[:-1]) + "\n")
+
+# ------------------------------------------------------------------ table: deployment convention (rare subgroup)
+# Median excess coverage (percentage points) at m = 10^4 and 10^5 when every rule deploys the threshold of the
+# current checkpoint, and when every rule deploys the running minimum over the checkpoints seen so far.
+rows = []
+for kind, lab in [("high", "Subgroup scores in the tail"), ("low", "Subgroup scores low")]:
+    Z, meta = load(f"rare_{kind}"); ck = np.array(meta["checkpoints"])
+    idx = [int(np.where(ck == x)[0][0]) for x in (10000, 100000)]
+    rows.append(f"\\multicolumn{{11}}{{@{{}}l}}{{\\emph{{{lab}}}}} \\\\")
+    for conv, f in [("current threshold", lambda X: X), ("running minimum", lambda X: np.minimum.accumulate(X, axis=1))]:
+        med = {k: 100 * np.median(f(Z[k]), 0)[idx] for k in ["rule", "oracle", "rejection", "hultberg"]}
+        cells = " & ".join(f"{med[k][0]:.3f} & {med[k][1]:.3f}" for k in med)
+        rows.append(f"\\quad {conv} & {cells} & {med['rejection'][1] / med['rule'][1]:.2f} & {med['hultberg'][1] / med['rule'][1]:.2f} \\\\")
+    rows.append("\\addlinespace")
+open(TAB / "table_convention.tex", "w").write("\n".join(rows[:-1]) + "\n")
 print("written:", ", ".join(sorted(str(p.relative_to(OUT)) for p in list((OUT / "figures").glob("fig_*.pdf")) + list(TAB.glob("table_*.tex")))))

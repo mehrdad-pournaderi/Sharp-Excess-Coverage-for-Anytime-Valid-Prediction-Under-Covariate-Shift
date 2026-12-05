@@ -1,6 +1,6 @@
 """The numbers quoted in the text of Section 6 and in the simulation details, from the outputs of run_ext.py and sim_uci.py.
 
-Writes <out>/summaries/{rare,varyB,delta,sens,uci}.json and prints a short report.  Excess coverage is in
+Writes <out>/summaries/{rare,varyB,delta,sens,uci,convention}.json and prints a short report.  Excess coverage is in
 percentage points (pp).  Standard errors of medians and of ratios of medians are bootstrap standard errors
 (1,000 resamples of the paths, drawn with numpy.random.default_rng(2026) in the order of the report); they
 are Monte Carlo quantities and change in the second significant digit with the resampling seed.
@@ -212,10 +212,84 @@ def main(res, out):
                    f"largest jump of F_Q {u['max_jump_pp']:.2f} pp")
     json.dump(UC, open(out / "uci.json", "w"), indent=1)
 
+    # ------------------------------------------------------------ deployment convention (sensitivity check)
+    # The paper reports the threshold computed at the current checkpoint.  The running minimum of the thresholds
+    # over the checkpoints seen so far is time-uniformly valid as well, for every rule.  Here both conventions
+    # are compared on the stored paths, with the same convention for all rules.  The running minimum is taken
+    # over the stored checkpoints only (31 per path; 301 sample sizes in the experiment on delta).
+    CV = {}; runmin = lambda X: np.minimum.accumulate(X, axis=1); R4 = ("rule", "oracle", "rejection", "hultberg")
+    for kind in ("high", "low"):
+        Z, meta = load(f"rare_{kind}"); ck = np.array(meta["checkpoints"])
+        idx = [int(np.where(ck == x)[0][0]) for x in (10000, 100000)]
+        CV[f"rare_{kind}"] = {k: dict(current=fl(100 * np.median(Z[k], 0)[idx]),
+                                      running_min=fl(100 * np.median(runmin(Z[k]), 0)[idx])) for k in R4}
+        c = CV[f"rare_{kind}"]
+        rep.append(f"convention, rare {kind}: median excess (pp) at 1e4 / 1e5, current then running minimum: " + "; ".join(
+            f"{k} {c[k]['current'][0]:.4f} / {c[k]['current'][1]:.4f} then {c[k]['running_min'][0]:.4f} / {c[k]['running_min'][1]:.4f}"
+            for k in R4) + f"; Hultberg/rule at 1e5: {c['hultberg']['current'][1] / c['rule']['current'][1]:.2f} then "
+            f"{c['hultberg']['running_min'][1] / c['rule']['running_min'][1]:.2f}; rejection/rule at 1e5: "
+            f"{c['rejection']['current'][1] / c['rule']['current'][1]:.2f} then {c['rejection']['running_min'][1] / c['rule']['running_min'][1]:.2f}")
+    CV["varyB"] = {}
+    for fam in ("lf", "high", "low"):
+        for Bv in BS:
+            Z, meta = load(f"varyB_{fam}_{Bv}"); ck = np.array(meta["checkpoints"])
+            inf = sim_ext.hultberg_inf(Z["_nA"], ck, meta["cfg"], meta["design"])
+            CV["varyB"][f"{fam}_{Bv}"] = dict(
+                paths=int(inf.shape[0]), hultberg_inf_current=int(inf[:, -1].sum()), hultberg_inf_running_min=int(inf.all(axis=1).sum()),
+                med5={k: dict(current=float(100 * np.median(Z[k][:, -1])), running_min=float(100 * np.median(runmin(Z[k])[:, -1])))
+                      for k in ("rule", "oracle", "rejection", "hultberg")})
+    v = CV["varyB"]
+    rep.append("convention, vary B, least favourable family at 1e5: Hultberg paths with threshold +inf, current / running minimum: "
+               + ", ".join(f"B={b}: {v[f'lf_{b}']['hultberg_inf_current']} / {v[f'lf_{b}']['hultberg_inf_running_min']}" for b in BS)
+               + f" of {v['lf_21']['paths']}; Hultberg median (pp) under the running minimum: "
+               + " ".join(f"{v[f'lf_{b}']['med5']['hultberg']['running_min']:.3f}" for b in BS))
+    rep.append("   largest relative change of a median at 1e5 over the three families, five weights and four rules: "
+               + f"{max(abs(x['running_min'] / x['current'] - 1) for e in v.values() for x in e['med5'].values()):.3f}"
+               + "; rejection/rule under the running minimum, family high: "
+               + " ".join(f"{v[f'high_{b}']['med5']['rejection']['running_min'] / v[f'high_{b}']['med5']['rule']['running_min']:.2f}" for b in BS))
+    CV["delta"] = {}
+    for kind in ("high", "low"):
+        Z, meta = load(f"delta_{kind}"); fine = np.array(meta["fine"]); half = int(np.ceil(meta["R"] / 2))
+        e = {}
+        for k in ("rule", "rejection", "hultberg"):
+            cur = np.array([float(fine[np.argmax(f >= 0.5)]) if (f >= 0.5).any() else np.inf for f in Z["frac_" + k]])
+            ret = np.sort(Z["first_" + k].astype(float), axis=0)[half - 1]      # half of the paths have certified by this size
+            e[k] = dict(current=fl(cur), retained=fl(ret))
+        CV["delta"][kind] = e
+        ratio = lambda a, b, key: np.array(e[a][key]) / np.array(e[b][key])
+        rep.append(f"convention, vary delta, {kind}: sample size at which half of the paths certify, current then retained, "
+                   f"delta = 0.1: " + ", ".join(f"{k} {int(e[k]['current'][0])} then {int(e[k]['retained'][0])}" for k in e)
+                   + "; delta = 1e-10: " + ", ".join(f"{k} {int(e[k]['current'][-1])} then {int(e[k]['retained'][-1])}" for k in e))
+        rep.append(f"   retained: rejection/rule {ratio('rejection', 'rule', 'retained').min():.1f} to {ratio('rejection', 'rule', 'retained').max():.1f}, "
+                   f"Hultberg/rule {ratio('hultberg', 'rule', 'retained').min():.1f} to {ratio('hultberg', 'rule', 'retained').max():.1f}; "
+                   "largest relative reduction of the sample size by retaining: " + ", ".join(
+                       f"{k} {(1 - np.array(e[k]['retained']) / np.array(e[k]['current'])).max():.3f}" for k in e))
+    CV["uci"] = {}
+    for name in ("wine", "abalone", "concrete", "ccpp"):
+        Z = dict(np.load(res / f"uci_{name}.npz")); ck = json.load(open(res / f"uci_{name}.json"))["checkpoints"]
+        i4, i5 = ck.index(10000), ck.index(100000)
+        length = lambda T: 2 * np.maximum(np.asarray(T, float), 0.0)            # as sim_uci.interval_length
+        e = {}
+        for conv, f in (("current", lambda T: T), ("running_min", runmin)):
+            med = {k: np.median(length(f(Z["tau_" + k])), 0) for k in ("rule", "rejection", "hultberg")}
+            e[conv] = dict(length={k: fl(med[k][[i4, i5]]) for k in med},
+                           rule_not_longer_than_rejection=int((med["rule"] <= med["rejection"]).sum()),
+                           rule_not_longer_than_hultberg=int((med["rule"] <= med["hultberg"]).sum()), checkpoints=len(ck),
+                           shorter_than_rejection_pct=fl(100 * (1 - med["rule"][[i4, i5]] / med["rejection"][[i4, i5]])),
+                           shorter_than_hultberg_pct=fl(100 * (1 - med["rule"][[i4, i5]] / med["hultberg"][[i4, i5]])))
+        CV["uci"][name] = e
+        rep.append(f"convention, UCI {name}: checkpoints (of {len(ck)}) at which the median length of the rule is at most that of "
+                   f"rejection / Hultberg: current {e['current']['rule_not_longer_than_rejection']} / {e['current']['rule_not_longer_than_hultberg']}, "
+                   f"running minimum {e['running_min']['rule_not_longer_than_rejection']} / {e['running_min']['rule_not_longer_than_hultberg']}; "
+                   f"running minimum, rule shorter than rejection by {e['running_min']['shorter_than_rejection_pct'][0]:.1f}% / "
+                   f"{e['running_min']['shorter_than_rejection_pct'][1]:.1f}%, than Hultberg by {e['running_min']['shorter_than_hultberg_pct'][0]:.1f}% / "
+                   f"{e['running_min']['shorter_than_hultberg_pct'][1]:.1f}% at 1e4 / 1e5")
+    json.dump(CV, open(out / "convention.json", "w"), indent=1)
+
     text = "\n".join(rep)
     open(out / "report.txt", "w").write(text + "\n")
     print(text)
-    print(f"\nwritten: {out}/rare.json, varyB.json, delta.json, sens.json, uci.json, report.txt")
+    print(f"\nwritten: {out}/rare.json, varyB.json, delta.json, sens.json, uci.json, convention.json, report.txt")
 
 
 if __name__ == "__main__":

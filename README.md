@@ -34,16 +34,18 @@ single steps and their options.
 | The projection K(P,t) (table) | none: a numerical maximisation, no simulation | | `tables/table_kl.tex` |
 | Experiment 5: UCI datasets (table) | `uci_<dataset>`, `uci_pool_<dataset>` | `reproduce.py uci` | `tables/table_uci.tex` |
 | Tuning constants (table) | `sens_high`, `sens_low` | `reproduce.py synthetic --only sens` | `tables/table_sens.tex` |
+| Deployment convention: current threshold or running minimum (table and numbers) | the stored results of Experiments 1-5 | no run of its own | `tables/table_convention.tex`, `summaries/convention.json` |
 | Numbers quoted in the text of Section 6 and in the simulation details | | | `summaries/*.json`, `summaries/report.txt` |
 | Tie check of the simulation details | | `reproduce.py checks` | printed |
 | Monte Carlo check of the bound on the delay caused by the cap on the bets | | `reproduce.py checks --cap-bound` | printed |
 
 The numbers of these figures and tables depend on the version of the paper. In the version with a
 separate supplement they are Figure 1 and Table 1 (rare subgroup), Figure S1 (largest weight), Figure 2
-(level), Table 2 (projection), Table S2 (UCI; the paper summarizes it in its section on real data) and
-Table S1 (tuning constants), and the bound for the cap is Proposition S4. In the single-file version of
-the same text, which numbers everything through the whole document, they are Figure 1 and Table 1,
-Figure 3, Figure 2, Table 2, Table 4 and Table 3, and the bound for the cap is Proposition 7. (In the
+(level), Table 2 (projection), Table S2 (UCI; the paper summarizes it in its section on real data),
+Table S1 (tuning constants) and Table S3 (deployment convention), and the bound for the cap is
+Proposition S4. In the single-file version of the same text, which numbers everything through the whole
+document, they are Figure 1 and Table 1, Figure 3, Figure 2, Table 2, Table 4, Table 3 and Table 5, and
+the bound for the cap is Proposition 7. (In the
 draft of 3 December 2026 they were Figure 1 and Table 2, Figure 2, Figure 3, Table 3, Table 4 and
 Table 5, and Proposition 3.)
 
@@ -233,6 +235,28 @@ hand; the files in `data/` are the ones that every run used).
 * **Comments.** The method notes of the two figures in `code/make_outputs.py` describe the grid ceiling
   as the captions do.
 * **No result changes:** no simulation was rerun, and every stored array and figure is unchanged.
+
+## Changes since the fifth commit
+
+* **Deployment convention (`code/summaries.py`, `code/make_outputs.py`).** The paper reports, for every
+  rule, the threshold computed at the current checkpoint. The running minimum of the thresholds is
+  time-uniformly valid as well, and Hultberg et al. use it for the tightness result of their rule. The
+  two scripts now compare both conventions on the stored paths, with the same convention for all rules:
+  `summaries.py` writes `summaries/convention.json` and report lines that start with "convention", and
+  `make_outputs.py` writes the rows of the new table to `tables/table_convention.tex`. The running
+  minimum is taken over the stored checkpoints (31 per path; the 301 sample sizes in the experiment on
+  delta, through the stored first certification times).
+* **What it shows.** Rare subgroup, m = 100,000, median excess coverage in percentage points, current
+  then running minimum: Algorithm 1 0.221 then 0.210 (subgroup in the tail) and 0.210 then 0.205
+  (subgroup low); Baseline II 1.391 in all four cases; Baseline II over Algorithm 1 6.30 then 6.61 and
+  6.61 then 6.77. Least favourable family: paths on which the threshold of Baseline II is +infinity,
+  current / running minimum: 92 / 88, 404 / 384, 489 / 483 and 498 / 497 of 500 for B = 10, 21, 50 and
+  100. Experiment on delta, subgroup in the tail, delta = 0.1: half of the paths certify at 3,844
+  (current) and have certified by 3,162 (retained) for Algorithm 1; 180,132 in both cases for Baseline
+  II. UCI: the median interval of Algorithm 1 is at most as long as that of each baseline at all 31
+  checkpoints of all four datasets, under either convention.
+* **No result changes:** no simulation was rerun, and every stored array, figure and earlier table is
+  unchanged.
 
 ## Notes
 
